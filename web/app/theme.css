@@ -80,3 +80,6 @@ section[id], article[id] { scroll-margin-block-start: 170px; }
 @media (max-width: 680px) { .topbar { flex-wrap: wrap; padding-inline: var(--space-3); } .breadcrumb { display: none; } .topbar-actions { width: 100%; } .section-links { position: static; } .glass, .section { padding: var(--space-4); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 @media (forced-colors: active) { .glass, .btn, .badge { border: 1px solid CanvasText; } }
+
+/* The feature cards grow with the platform; keep the row balanced at any count. */
+.feature-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }

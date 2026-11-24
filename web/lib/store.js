@@ -16,6 +16,11 @@ import { scheduleFollowUp } from '../../src/followup/scheduler.js';
 import { checkOffer } from '../../src/policy/guardrails.js';
 import { prepareProforma } from '../../src/proforma/prepare.js';
 import { approve, reject, createApprovalRequest } from '../../src/approval/checkpoint.js';
+import { buildPackingList } from '../../src/trade/packing-list.js';
+import { documentReadiness } from '../../src/trade/documents.js';
+import { compareQuotes } from '../../src/trade/quote-comparison.js';
+import { reviewSignals } from '../../src/trade/compliance.js';
+import { isDocumentType } from '../../src/trade/reference.js';
 
 import { initializeWorkspace, readWorkspace, updateWorkspace, database } from '../../src/storage/database.js';
 import { reviewer } from '../../src/auth/accounts.js';
@@ -24,7 +29,7 @@ import { reviewer } from '../../src/auth/accounts.js';
 // literals into build assets, which breaks the server bundle.
 const policyPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'config', 'policy.example.json');
 const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'));
-initializeWorkspace(() => isDemoMode() ? seed() : { contacts: [], products: [], conversations: [], approvals: [] });
+initializeWorkspace(() => isDemoMode() ? seed() : { contacts: [], products: [], conversations: [], approvals: [], documents: [] });
 
 // Demo mode is opt-in through NEGOTIA_DEMO_MODE=1 (NEGOTIA_SEED_DEMO=1 is kept as an
 // alias for older deployments). It only ever fills a brand-new, empty workspace.
@@ -121,11 +126,19 @@ function seed() {
     { id: randomUUID(), at: at(3), actor: 'Demo Operator', actorId: 'demo', type: 'approval', text: 'درخواست رد شد.', referenceId: rejected.id },
   ];
 
+  const documents = [
+    { id: randomUUID(), conversationId: importRu.id, type: 'proforma_invoice', reference: 'PI-BT-2026-0041', issuedAt: at(5).slice(0, 10), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(5) },
+    { id: randomUUID(), conversationId: importRu.id, type: 'commercial_invoice', reference: 'INV-BT-2026-0041', issuedAt: at(4).slice(0, 10), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(4) },
+    { id: randomUUID(), conversationId: importRu.id, type: 'packing_list', reference: 'PL-BT-2026-0041', issuedAt: at(4).slice(0, 10), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(4) },
+    { id: randomUUID(), conversationId: exportAe.id, type: 'proforma_invoice', reference: 'PI-AF-2026-0107', issuedAt: at(1).slice(0, 10), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(1) },
+  ];
+
   return {
     contacts: [buyerAe, supplierRu, buyerTr, supplierCn, buyerGulf],
     products: [pistachio, carton, saffron, dates],
     conversations: [exportAe, importRu, exportTr, importCn, closedGulf],
     approvals,
+    documents,
   };
 }
 
@@ -284,6 +297,92 @@ export function addNote(conversationId, text, actorId) {
 export function getLibrary() {
   const store = readWorkspace();
   return { contacts: store.contacts, products: store.products, terms: policy.acceptedPaymentTerms, source: 'config/policy.example.json' };
+}
+
+// ---- Trade execution: documents, packing lists, quote comparison ----
+
+/** Accepts only a real YYYY-MM-DD calendar date (rejects 2026-13-45). */
+function isCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function currentDeal(store, conversationId) {
+  const conversation = store.conversations.find(item => item.id === conversationId);
+  if (!conversation) throw new Error('مکالمه پیدا نشد');
+  return conversation;
+}
+
+export function getDealDocuments(conversationId) {
+  const store = readWorkspace();
+  const conversation = currentDeal(store, conversationId);
+  const documents = (store.documents ?? []).filter(item => item.conversationId === conversationId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const latestProforma = store.approvals.find(item => item.type === 'proforma' && item.payload.conversationId === conversationId);
+  return {
+    documents,
+    readiness: documentReadiness(
+      { direction: conversation.direction, paymentTerms: latestProforma?.payload.paymentTerms, incoterm: latestProforma?.payload.incoterm },
+      documents,
+    ),
+  };
+}
+
+export function registerDocument(conversationId, { type, reference, issuedAt, note }, actorId) {
+  const actor = reviewer(actorId);
+  if (!isDocumentType(type)) throw new Error('نوع سند پشتیبانی نمی‌شود.');
+  const referenceText = typeof reference === 'string' ? reference.trim() : '';
+  if (!referenceText || referenceText.length > 200) throw new Error('شماره یا مرجع سند معتبر نیست.');
+  if (issuedAt !== undefined && issuedAt !== null && issuedAt !== '' && !isCalendarDate(issuedAt)) throw new Error('تاریخ صدور معتبر نیست.');
+  return updateWorkspace((store) => {
+    const conversation = currentDeal(store, conversationId);
+    const document = {
+      id: randomUUID(),
+      conversationId,
+      type,
+      reference: referenceText,
+      issuedAt: issuedAt || null,
+      note: typeof note === 'string' && note.trim() ? note.trim().slice(0, 500) : null,
+      status: 'registered',
+      registeredBy: actor.name,
+      registeredById: actor.id,
+      createdAt: new Date().toISOString(),
+    };
+    (store.documents ??= []).push(document);
+    (conversation.activity ??= []).push({ id: randomUUID(), at: document.createdAt, actor: actor.name, actorId: actor.id, type: 'document', text: `سند ثبت شد: ${document.reference}`, referenceId: document.id });
+    return document;
+  });
+}
+
+export function savePackingList(conversationId, input, actorId) {
+  const actor = reviewer(actorId);
+  return updateWorkspace((store) => {
+    const conversation = currentDeal(store, conversationId);
+    const approved = store.approvals.find(item => item.type === 'proforma' && item.payload.conversationId === conversationId && item.status === 'approved');
+    const quantity = approved?.payload.quantity ?? conversation.costEstimate?.inputs.quantity;
+    if (!quantity) throw new Error('برای ساخت لیست بسته‌بندی ابتدا مقدار تأییدشده سفارش یا برآورد پرونده لازم است.');
+    const packingList = {
+      ...buildPackingList({ ...input, productCode: conversation.productCode, quantity }),
+      id: randomUUID(),
+      conversationId,
+      createdAt: new Date().toISOString(),
+      createdBy: actor.name,
+    };
+    conversation.packingList = packingList;
+    (conversation.activity ??= []).push({ id: randomUUID(), at: packingList.createdAt, actor: actor.name, actorId: actor.id, type: 'packing-list', text: 'لیست بسته‌بندی از مقدار سفارش ساخته شد.', referenceId: packingList.id });
+    return packingList;
+  });
+}
+
+export function compareSupplierQuotes(quotes) {
+  return compareQuotes(quotes);
+}
+
+export function getComplianceReview(conversationId, offer = {}) {
+  const conversation = getConversation(conversationId);
+  if (!conversation) throw new Error('مکالمه پیدا نشد');
+  return reviewSignals({ ...offer, country: conversation.contact?.country }, conversation.contact, policy);
 }
 
 // Demo mode also provisions a shared, clearly-labelled account so the sample

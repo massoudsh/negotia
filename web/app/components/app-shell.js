@@ -14,6 +14,7 @@ const navItems = [
   { href: '/#insights', label: 'اقدام‌های بعدی', icon: 'spark' },
   { href: '/landed-cost', label: 'بهای تمام‌شده', icon: 'chart' },
   { href: '/library', label: 'طرف‌ها و محصولات', icon: 'grid' },
+  { href: '/quotes', label: 'مقایسه تأمین‌کننده', icon: 'chart' },
   { href: '/documents', label: 'اسناد و شواهد', icon: 'file' },
   { href: '/approvals', label: 'تأییدهای انسانی', icon: 'check' },
 ];
