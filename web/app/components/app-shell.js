@@ -10,6 +10,7 @@ const ROLE_LABEL = { admin: 'مدیر', reviewer: 'بازبین', viewer: 'فق�
 
 const navItems = [
   { href: '/', label: 'مرکز فرمان', icon: 'grid' },
+  { href: '/trade-lab', label: 'شبیه‌ساز تجارت', icon: 'route', demoOnly: true },
   { href: '/#pipeline', label: 'فرصت‌های تجاری', icon: 'target' },
   { href: '/#insights', label: 'اقدام‌های بعدی', icon: 'spark' },
   { href: '/landed-cost', label: 'بهای تمام‌شده', icon: 'chart' },
@@ -85,7 +86,7 @@ export default function AppShell({ children, user, environment, demo = false }) 
   }, [mobileOpen]);
 
   function navigation(label) {
-    return <nav className="main-nav" aria-label={label}>{navItems.map((item) => {
+    return <nav className="main-nav" aria-label={label}>{navItems.filter((item) => demo || !item.demoOnly).map((item) => {
       const isActive = item.href.includes('#') ? pathname === '/' && item.href === `/${hash}` : item.href === '/' ? pathname === '/' && !hash : pathname.startsWith(item.href);
       return <Link key={item.href} href={item.href} className={`nav-item ${isActive ? 'active' : ''}`} aria-current={isActive ? 'location' : undefined} onClick={() => { setMobileOpen(false); setHash(item.href.includes('#') ? `#${item.href.split('#')[1]}` : ''); }}><Icon name={item.icon} /><span>{item.label}</span></Link>;
     })}</nav>;
