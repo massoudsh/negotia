@@ -2,17 +2,16 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useCurrentUser } from '../../components/app-shell';
+import { useCurrentUser } from '../../ui/shell';
+import { Badge, Button, Field, Hint, Notice } from '../../ui/primitives';
 import { createInvestorMemo, demoPolicies, investorCase } from '../../../../src/trade/investor-demo.js';
-import styles from '../trade-lab/rehearsal.module.css';
 
-const steps = ['Shipment timeline', 'Cost and policy', 'Document match', 'Exception desk', 'Reviewer memo'];
-const routes = { planned: 'Ocean rebooking', expedited: 'Faster alternative' };
-const policies = { standard: 'Standard policy', strict: 'Tighter budget' };
-const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
-const usd = (cents) => money.format(cents / 100);
+const STEPS = ['Shipment timeline', 'Cost and policy', 'Document match', 'Exception desk', 'Reviewer memo'];
+const ROUTES = { planned: 'Ocean rebooking', expedited: 'Faster alternative' };
+const POLICIES = { standard: 'Standard policy', strict: 'Tighter budget' };
+const usd = (cents) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export default function InvestorWalkthrough() {
+export default function Walkthrough() {
   const user = useCurrentUser();
   const canReview = ['admin', 'reviewer'].includes(user?.role);
   const [step, setStep] = useState(0);
@@ -25,65 +24,107 @@ export default function InvestorWalkthrough() {
   const [error, setError] = useState('');
   const state = investorCase(route, policy, changes);
 
-  function clearDecision() { setMemo(null); setNote(''); setDecision('hold'); setError(''); }
-  function updateEvidence(key, value) { setChanges((previous) => ({ ...previous, [key]: value })); clearDecision(); }
-  function updateRoute(value) { setRoute(value); updateEvidence('booking', false); }
-  function reset() { setStep(0); setRoute('planned'); setPolicy('standard'); setChanges({}); clearDecision(); }
+  function clear() { setMemo(null); setNote(''); setDecision('hold'); setError(''); }
+  function evidence(key, value) { setChanges((current) => ({ ...current, [key]: value })); clear(); }
+  function pickRoute(value) { setRoute(value); evidence('booking', false); }
+  function reset() { setStep(0); setRoute('planned'); setPolicy('standard'); setChanges({}); clear(); }
   function review(event) {
     event.preventDefault();
     try { setMemo(createInvestorMemo(state, { role: user?.role, decision, note })); setError(''); }
-    catch { setError('Enter a review reason of 1–300 characters. Only an authorized reviewer can mark a case ready, and only after all blockers are resolved.'); }
+    catch { setError('Enter a review reason of 1–300 characters. Ready requires an authorized reviewer and zero open blockers.'); }
   }
 
-  return <div dir="ltr" lang="en" className={`page ${styles.lab}`}>
-    <header className={styles.hero}>
-      <p>INVESTOR DEMO · FICTIONAL DATA · SIM-042</p>
-      <h1>A shipment missed its vessel. What now?</h1>
-      <p>Guide a 480-unit shipment from Jebel Ali to Sohar through five decisions. This exercise never writes to the live workspace.</p>
-      <button className="btn btn-outline" type="button" onClick={reset}>Restart demo</button>
+  return <main className="page" dir="ltr" lang="en">
+    <header className="hero">
+      <p className="eyebrow">Investor demo · fictional data · SIM-042</p>
+      <h1 className="hero-title">A shipment missed its vessel.<br />What now?</h1>
+      <p className="hero-lead">Guide a 480-unit shipment through five decisions. Nothing here is written to the live workspace and no message, booking, or approval leaves this page.</p>
+      <div className="hero-row">
+        <Badge status="info">Jebel Ali → Sohar</Badge>
+        <Badge>480 units</Badge>
+        <Button variant="ghost" size="sm" onClick={reset}>Restart demo</Button>
+      </div>
     </header>
-    <nav className="section-links" aria-label="Investor demo steps">
-      {steps.map((label, index) => <button key={label} type="button" className={`btn ${step === index ? 'btn-primary' : 'btn-outline'}`} aria-current={step === index ? 'step' : undefined} onClick={() => setStep(index)}>{index + 1}. {label}</button>)}
+
+    <nav className="section-nav" aria-label="Demo steps">
+      {STEPS.map((label, index) => <button key={label} type="button" onClick={() => setStep(index)} aria-current={step === index ? 'step' : undefined} className="small" style={{ fontWeight: 700, color: step === index ? 'var(--accent)' : undefined }}>{index + 1}. {label}</button>)}
     </nav>
-    <section className={styles.panel} aria-labelledby="investor-step">
-      <h2 id="investor-step" aria-live="polite">{step + 1}. {steps[step]}</h2>
+
+    <section className="pane pane-glass" aria-labelledby="step-title">
+      <div className="pane-head">
+        <div><h2 className="pane-title" id="step-title">{step + 1}. {STEPS[step]}</h2><p className="pane-note">Fictional scenario · no live carrier or customs feed</p></div>
+        <Hint label="What this is">A guided product walkthrough using invented data. It demonstrates workflow ideas, not commercial traction or validated savings.</Hint>
+      </div>
+
       {step === 0 && <>
-        <p>Promised arrival: {state.promisedDate} · Forecast slip: {state.delayDays} days</p>
-        <ol className={styles.rows}>{state.milestones.map((entry, index) => <li key={entry.id}><strong>{['Received at origin', 'Depart origin', 'Arrive at destination'][index]}</strong><span><time dateTime={entry.date}>{entry.date}</time> · {entry.kind === 'recorded' ? 'Mock recorded event' : 'Scenario forecast'}</span></li>)}</ol>
-        <label className={styles.toggle}><input type="checkbox" checked={changes.booking === true} onChange={(event) => updateEvidence('booking', event.target.checked)} /> Simulate confirming the selected booking</label>
+        <p className="small muted">Promised arrival {state.promisedDate} · forecast slip {state.delayDays} days</p>
+        <ol className="timeline">{state.milestones.map((entry, index) => <li key={entry.id}>
+          <strong>{['Received at origin', 'Depart origin', 'Arrive at destination'][index]}</strong>
+          <time>{entry.date}</time>
+          <p>{entry.kind === 'recorded' ? 'Mock recorded event' : 'Scenario forecast'}</p>
+        </li>)}</ol>
+        <label className="check"><input type="checkbox" checked={changes.booking === true} onChange={(event) => evidence('booking', event.target.checked)} /> Simulate confirming the selected booking</label>
       </>}
+
       {step === 1 && <>
-        <label htmlFor="investor-route">Compare routes</label>
-        <select id="investor-route" value={route} onChange={(event) => updateRoute(event.target.value)}>{Object.entries(routes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-        <p>{usd(state.costs.totalCents)} total · {state.delayDays} days late · {usd(Math.abs(state.comparison.costDelta))} {state.comparison.costDelta > 0 ? 'more' : 'less'} than the other route.</p>
-        <label htmlFor="investor-policy">Simulated company policy</label>
-        <select id="investor-policy" value={policy} onChange={(event) => { setPolicy(event.target.value); clearDecision(); }}>{Object.entries(policies).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-        <ul className={styles.rows} aria-live="polite"><li>Cost cap: {usd(demoPolicies[policy].maxCents)}<strong>{state.budgetHeadroom < 0 ? `${usd(-state.budgetHeadroom)} over cap` : `${usd(state.budgetHeadroom)} under cap`}</strong></li><li>Maximum slip: {state.policy.maxDays} days<strong>{state.scheduleHeadroom < 0 ? `${-state.scheduleHeadroom} days over tolerance` : 'Within tolerance'}</strong></li></ul>
-        <p>Indicative mock cost only; excludes duties, taxes, and insurance. Changing route requires confirming the new booking.</p>
+        <Field as="select" label="Compare routes" value={route} onChange={(event) => pickRoute(event.target.value)}>
+          {Object.entries(ROUTES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </Field>
+        <div className="stat-grid" style={{ marginBlock: '.8rem' }}>
+          <article className="stat"><span className="stat-label">Delivered total</span><strong className="stat-value">{usd(state.costs.totalCents)}</strong><span className="stat-note">{state.delayDays} days late</span></article>
+          <article className="stat"><span className="stat-label">Compared with the other route</span><strong className="stat-value">{usd(Math.abs(state.comparison.costDelta))}</strong><span className="stat-note">{state.comparison.costDelta > 0 ? 'more' : 'less'} cost · {Math.abs(state.comparison.daysSaved)} days {state.comparison.daysSaved >= 0 ? 'saved' : 'slower'}</span></article>
+        </div>
+        <Field as="select" label="Simulated company policy" value={policy} onChange={(event) => { setPolicy(event.target.value); clear(); }}>
+          {Object.entries(POLICIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </Field>
+        <ul className="plain-list" style={{ marginBlock: '.8rem' }}>
+          <li className="row-link" style={{ cursor: 'default' }}><span className="grow"><strong>Cost cap {usd(demoPolicies[policy].maxCents)}</strong><small>{state.budgetHeadroom < 0 ? `${usd(-state.budgetHeadroom)} over cap` : `${usd(state.budgetHeadroom)} under cap`}</small></span></li>
+          <li className="row-link" style={{ cursor: 'default' }}><span className="grow"><strong>Maximum slip {state.policy.maxDays} days</strong><small>{state.scheduleHeadroom < 0 ? `${-state.scheduleHeadroom} days over tolerance` : 'Within tolerance'}</small></span></li>
+        </ul>
+        <p className="small muted">Indicative mock cost only; excludes duties, taxes, and insurance. Changing route requires confirming the new booking.</p>
       </>}
+
       {step === 2 && <>
-        <p>Compare the invoice, order, and packing list in units instead of cartons.</p>
-        <ul className={styles.rows}>{state.checks.map((check, index) => <li key={check.id}><strong>{['Invoice vs. order', 'Packing list vs. order', 'Packing list vs. invoice'][index]}</strong><span>{check.actual} vs. {check.expected} units · {check.matches ? 'Match' : 'Mismatch'}</span></li>)}</ul>
-        <label className={styles.toggle}><input type="checkbox" checked={changes.packing === true} onChange={(event) => updateEvidence('packing', event.target.checked)} /> Simulate correcting packing list to 40 cartons</label>
+        <p className="small muted">Compare the invoice, order, and packing list in units instead of cartons.</p>
+        <ul className="plain-list">{state.checks.map((check, index) => <li key={check.id} className="row-link" style={{ cursor: 'default' }}>
+          <span className="row-icon" data-tone={check.matches ? 'ok' : 'warn'}>{check.matches ? '✓' : '✕'}</span>
+          <span className="grow"><strong>{['Invoice vs. order', 'Packing list vs. order', 'Packing list vs. invoice'][index]}</strong><small>{check.actual} vs. {check.expected} units · {check.matches ? 'Match' : 'Mismatch'}</small></span>
+        </li>)}</ul>
+        <label className="check" style={{ marginBlockStart: '.5rem' }}><input type="checkbox" checked={changes.packing === true} onChange={(event) => evidence('packing', event.target.checked)} /> Simulate correcting the packing list to 40 cartons</label>
       </>}
+
       {step === 3 && <>
-        <p role="status">{state.issues.length} open blockers</p>
-        {state.issues.length ? <ul className={styles.rows}>{state.issues.map((issue) => <li key={issue.id}><span>{issue.team} · {issue.label}</span><button type="button" className="btn btn-outline" onClick={() => setStep(issue.step)}>Review {steps[issue.step].toLowerCase()}</button></li>)}</ul> : <p>No blockers. A human reviewer still needs to decide.</p>}
+        <p className="small muted">{state.issues.length} open blockers</p>
+        {state.issues.length ? <ul className="plain-list">{state.issues.map((issue) => <li key={issue.id} className="row-link">
+          <span className="row-icon" data-tone="warn">!</span>
+          <span className="grow"><strong>{issue.label}</strong><small>{issue.team}</small></span>
+          <Button variant="ghost" size="sm" onClick={() => setStep(issue.step)}>Review {STEPS[issue.step].toLowerCase()}</Button>
+        </li>)}</ul> : <Notice>No blockers. A human reviewer still needs to decide.</Notice>}
       </>}
+
       {step === 4 && <>
-        <p>{state.readyForReview ? 'The case is eligible for a simulated ready decision.' : 'Open blockers mean the reviewer can only place the case on hold.'}</p>
-        {canReview ? <form className={styles.form} onSubmit={review}>
-          <label htmlFor="investor-decision">Simulated decision</label>
-          <select id="investor-decision" value={decision} onChange={(event) => setDecision(event.target.value)}><option value="hold">Hold</option><option value="ready" disabled={!state.readyForReview}>Ready in simulation</option></select>
-          <label htmlFor="investor-note">Reason</label>
-          <textarea id="investor-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} required />
-          <button type="submit" className="btn btn-primary">Create demo memo</button>
-          {error && <p role="alert">{error}</p>}
-        </form> : <p>An admin or reviewer is required to create a mock memo.</p>}
-        <div role="status">{memo && <p><strong>{memo.decision === 'ready' ? 'Ready in simulation' : 'On hold'}</strong> · {routes[memo.routeId]} · {policies[memo.policyId]} · {usd(memo.totalCents)} · {memo.delayDays} days late · {memo.openIssues.length ? memo.openIssues.join('; ') : 'No blockers'} · {memo.note}</p>}</div>
-        <p>The memo is local to this page and clears if you change the evidence, policy, or route. It does not release a shipment or create an operational approval.</p>
+        <p className="small muted">{state.readyForReview ? 'The case is eligible for a simulated ready decision.' : 'Open blockers mean the reviewer can only place the case on hold.'}</p>
+        {canReview ? <form onSubmit={review} className="stack">
+          <Field as="select" label="Simulated decision" value={decision} onChange={(event) => setDecision(event.target.value)}>
+            <option value="hold">Hold</option><option value="ready" disabled={!state.readyForReview}>Ready in simulation</option>
+          </Field>
+          <Field as="textarea" label="Reason" value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} required />
+          <div className="btn-row"><Button type="submit">Create demo memo</Button></div>
+          {error && <Notice tone="danger" role="alert">{error}</Notice>}
+        </form> : <Notice tone="info">An admin or reviewer is required to create a mock memo.</Notice>}
+        {memo && <div className="output" style={{ marginBlockStart: '.8rem' }}>
+          <strong>{memo.decision === 'ready' ? 'Ready in simulation' : 'On hold'}</strong>
+          <p>{ROUTES[memo.routeId]} · {POLICIES[memo.policyId]} · {usd(memo.totalCents)} · {memo.delayDays} days late</p>
+          <p>{memo.openIssues.length ? memo.openIssues.join('; ') : 'No blockers'}</p>
+          <p className="small">{memo.note}</p>
+        </div>}
+        <p className="small muted" style={{ marginBlockStart: '.8rem' }}>The memo is local to this page and clears if you change the evidence, policy, or route. It does not release a shipment or create an operational approval.</p>
       </>}
-      {step < steps.length - 1 ? <button className="btn btn-primary" type="button" onClick={() => setStep(step + 1)}>Next: {steps[step + 1]}</button> : <Link className="btn btn-outline" href="/trade-lab">Explore the full Trade Lab</Link>}
+
+      <div className="btn-row" style={{ marginBlockStart: '1rem' }}>
+        {step > 0 && <Button variant="ghost" onClick={() => setStep(step - 1)}>Back</Button>}
+        {step < STEPS.length - 1 ? <Button onClick={() => setStep(step + 1)}>Next: {STEPS[step + 1]}</Button> : <Link href="/trade-lab" className="btn btn-ghost">Explore the full Trade Lab</Link>}
+      </div>
     </section>
-  </div>;
+  </main>;
 }

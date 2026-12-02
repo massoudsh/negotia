@@ -2,23 +2,23 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Icon } from '../components/app-shell';
-import { summarizeDashboard } from '../../lib/dashboard';
+import { Icon } from '../ui/shell';
+import { Badge, Button, DataTable, Empty, Field, Hint, Notice, Segmented } from '../ui/primitives';
 import { api } from '../../lib/api';
-import { DataTable, DealStatusBadge, Field, HelpTip } from '../components/glass';
+import { summarizeDashboard } from '../../lib/dashboard';
+import { day, num } from '../ui/format';
 
-const STATUS_LABEL = { open: 'باز', awaiting_reply: 'در انتظار پاسخ', serious: 'جدی', closed: 'بسته' };
-const FEATURES = [
-  { icon: 'target', title: 'پرونده‌های تجاری', text: 'مکالمه، پاسخ پیشنهادی و پیگیری هر فرصت.', href: '#pipeline' },
-  { icon: 'chart', title: 'بهای تمام‌شده', text: 'برآورد مستقل چندارزی خرید، حمل، بیمه و هزینه‌های دستی گمرک.', href: '/landed-cost', action: 'محاسبه هزینه' },
-  { icon: 'file', title: 'آمادگی اسناد', text: 'چک‌لیست اسناد الزامی از نوع معامله و شرایط پرداخت؛ ثبت مرجع، بدون آپلود فایل.', href: '/documents', action: 'بررسی اسناد' },
-  { icon: 'chart', title: 'مقایسه تأمین‌کننده', text: 'رتبه‌بندی پیشنهادها بر پایه بهای کل تحویل‌شده و اینکوترم.', href: '/quotes', action: 'مقایسه پیشنهادها' },
-  { icon: 'route', title: 'لجستیک و گمرک', text: 'رهگیری حمل و ترخیص در نقشه راه است.' },
-  { icon: 'spark', title: 'تصمیم‌یار پرونده', text: 'تحلیل قاعده‌محور آمادگی و نقشه مذاکره در هر پرونده.', href: '#pipeline' },
+const STAGE = { open: 'باز', awaiting_reply: 'در انتظار پاسخ', serious: 'جدی', closed: 'بسته' };
+const QUEUE = [['all', 'همه'], ['active', 'فعال'], ['serious', 'جدی'], ['action', 'نیازمند اقدام']];
+
+const TOOLS = [
+  { icon: 'chart', tone: 'accent', title: 'بهای تمام‌شده', text: 'هزینه خرید، حمل، بیمه و گمرک را با نرخ دستی به تومان تبدیل کنید.', href: '/landed-cost', cta: 'محاسبه هزینه' },
+  { icon: 'compare', tone: 'info', title: 'مقایسه تأمین‌کننده', text: 'پیشنهادها را بر پایه بهای کل تحویل‌شده و اینکوترم رتبه‌بندی کنید.', href: '/quotes', cta: 'مقایسه پیشنهادها' },
+  { icon: 'file', tone: 'ok', title: 'اتاق اسناد', text: 'چک‌لیست اسناد الزامی هر پرونده و وضعیت ثبت آن‌ها.', href: '/documents', cta: 'بررسی اسناد' },
+  { icon: 'book', tone: 'warn', title: 'طرف‌ها و محصولات', text: 'مخاطبان، کاتالوگ و شرایط پرداخت پذیرفته‌شده.', href: '/library', cta: 'مشاهده فهرست' },
 ];
-const number = (value) => value.toLocaleString('fa-IR');
 
-export default function HomePage() {
+export default function DashboardPage() {
   const [records, setRecords] = useState(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -33,72 +33,148 @@ export default function HomePage() {
     try {
       const [conversations, approvals] = await Promise.all([api('/api/conversations'), api('/api/approvals')]);
       setRecords({ conversations, approvals });
-    } catch (err) {
-      setError(err.message);
-    }
+    } catch (issue) { setError(issue.message); }
   }
   useEffect(() => { load(); }, []);
 
-  const scoped = useMemo(() => records?.conversations.filter(conversation => {
-    const text = [conversation.contact?.company, conversation.contact?.name, conversation.productCode, ...conversation.messages.map(message => message.text)].join(' ').toLowerCase();
-    const day = (conversation.lastMessageAt ?? '').slice(0, 10);
-    return text.includes(query.trim().toLowerCase()) && (stage === 'all' || conversation.status === stage) && (!market || conversation.contact?.country === market) && (!after || day >= after) && (!before || day <= before);
-  }) ?? [], [records, query, stage, market, after, before]);
-  const stats = useMemo(() => records ? summarizeDashboard(scoped, records.approvals.filter(approval => scoped.some(conversation => conversation.id === approval.payload.conversationId))) : null, [scoped, records]);
-  const filtered = useMemo(() => scoped.filter(conversation => queue === 'all' || queue === 'active' && conversation.status !== 'closed' || queue === 'serious' && conversation.status === 'serious' || queue === 'action' && [...(stats?.awaitingResponse ?? []), ...(stats?.overdue ?? [])].some(item => item.id === conversation.id)), [scoped, queue, stats]);
+  const scoped = useMemo(() => (records?.conversations ?? []).filter((conversation) => {
+    const text = [conversation.contact?.company, conversation.contact?.name, conversation.productCode, ...conversation.messages.map((item) => item.text)].join(' ').toLowerCase();
+    const last = (conversation.lastMessageAt ?? '').slice(0, 10);
+    return text.includes(query.trim().toLowerCase())
+      && (stage === 'all' || conversation.status === stage)
+      && (!market || conversation.contact?.country === market)
+      && (!after || last >= after)
+      && (!before || last <= before);
+  }), [records, query, stage, market, after, before]);
+
+  const stats = useMemo(() => records
+    ? summarizeDashboard(scoped, records.approvals.filter((approval) => scoped.some((conversation) => conversation.id === approval.payload.conversationId)))
+    : null, [scoped, records]);
+
+  const actionIds = useMemo(() => new Set([...(stats?.awaitingResponse ?? []), ...(stats?.overdue ?? [])].map((item) => item.id)), [stats]);
+
+  const filtered = useMemo(() => scoped.filter((conversation) => queue === 'all'
+    || (queue === 'active' && conversation.status !== 'closed')
+    || (queue === 'serious' && conversation.status === 'serious')
+    || (queue === 'action' && actionIds.has(conversation.id))), [scoped, queue, actionIds]);
+
+  const actions = useMemo(() => {
+    const seen = new Set((stats?.awaitingResponse ?? []).map((item) => item.id));
+    const overdue = (stats?.overdue ?? []).filter((item) => !seen.has(item.id) && seen.add(item.id));
+    return [
+      ...(stats?.awaitingResponse ?? []).map((item) => ({ tone: 'info', icon: 'inbox', label: 'پاسخ شما منتظر است', item })),
+      ...overdue.map((item) => ({ tone: 'warn', icon: 'clock', label: 'موعد پیگیری رسیده', item })),
+    ].slice(0, 8);
+  }, [stats]);
+
   const columns = useMemo(() => [
-    { key: 'company', label: 'طرف تجاری', value: row => row.contact?.company ?? row.contact?.name ?? '', render: row => <Link href={`/conversations/${row.id}`}><bdi>{row.contact?.company ?? row.contact?.name ?? 'بدون نام'}</bdi></Link> },
-    { key: 'stage', label: 'مرحله', value: row => row.status, render: row => <DealStatusBadge status={row.status} /> },
-    { key: 'product', label: 'محصول', value: row => row.productCode },
-    { key: 'market', label: 'بازار', value: row => row.contact?.country },
-    { key: 'count', label: 'پیام‌ها', value: row => row.messages.length, render: row => number(row.messages.length) },
-    { key: 'date', label: 'آخرین پیام', value: row => row.lastMessageAt ?? '', render: row => row.lastMessageAt ? new Date(row.lastMessageAt).toLocaleDateString('fa-IR') : '—' },
+    { key: 'company', label: 'طرف تجاری', value: (row) => row.contact?.company ?? row.contact?.name ?? '', render: (row) => <Link href={`/conversations/${row.id}`}><bdi>{row.contact?.company ?? row.contact?.name ?? 'بدون نام'}</bdi></Link> },
+    { key: 'stage', label: 'مرحله', value: (row) => row.status, render: (row) => <Badge status={row.status} /> },
+    { key: 'product', label: 'محصول', value: (row) => row.productCode },
+    { key: 'market', label: 'بازار', value: (row) => row.contact?.country },
+    { key: 'messages', label: 'پیام‌ها', value: (row) => row.messages.length, render: (row) => num(row.messages.length) },
+    { key: 'last', label: 'آخرین پیام', value: (row) => row.lastMessageAt ?? '', render: (row) => day(row.lastMessageAt) },
   ], []);
 
-  return (
-    <main className="page command-center">
-      <section className="hero-panel">
-        <div className="hero-copy">
-          <div className="hero-status"><Icon name="grid" size={16} /> فضای کاری تجارت خارجی</div>
-          <h1>مرکز فرمان</h1>
-          <p>ببینید کدام پرونده به پاسخ، پیگیری یا تأیید شما نیاز دارد.</p>
-          <div className="hero-actions"><Link href="#insights" className="btn">اقدام‌های بعدی</Link><Link href="#pipeline" className="btn btn-outline">جست‌وجوی پرونده‌ها</Link></div>
+  const markets = [...new Set((records?.conversations ?? []).map((item) => item.contact?.country).filter(Boolean))];
+  const clear = () => { setQuery(''); setStage('all'); setMarket(''); setAfter(''); setBefore(''); setQueue('all'); };
+
+  return <main className="page">
+    <header className="hero">
+      <p className="eyebrow">مرکز فرمان</p>
+      <h1 className="hero-title">امروز چه چیزی<br />منتظر تصمیم شماست؟</h1>
+      <p className="hero-lead">Negotia از رکوردهای همین فضای کاری، پرونده‌های نیازمند پاسخ، پیگیری و تأیید را جدا می‌کند. هیچ عدد یا هشداری شبیه‌سازی نشده است.</p>
+      <div className="hero-row">
+        <a href="#inbox" className="btn">جست‌وجوی پرونده‌ها <Icon name="arrow" size={16} /></a>
+        <Link href="/approvals" className="btn btn-ghost">صف تأییدها {stats ? <span className="badge badge-pending">{num(stats.pending)}</span> : null}</Link>
+      </div>
+    </header>
+
+    {error && <Notice tone="danger" role="alert">{error} <Button variant="ghost" size="sm" onClick={load}>تلاش مجدد</Button></Notice>}
+
+    <section className="stat-grid" aria-label="خلاصه پرونده‌ها" aria-busy={!records && !error}>
+      {[
+        ['پرونده‌های فعال', stats?.active, 'به‌جز پرونده‌های بسته', 'inbox', ''],
+        ['مذاکره جدی', stats?.serious, 'بر پایه وضعیت ثبت‌شده', 'spark', 'accent'],
+        ['نیازمند اقدام', stats?.needsAttention, 'پاسخ یا پیگیری معوق', 'clock', 'warn'],
+        ['در انتظار تأیید', stats?.pending, 'تصمیم انسانی', 'check', ''],
+      ].map(([label, value, note, icon, tone]) => (
+        <article className="stat" key={label} data-tone={tone || undefined}>
+          <span className="stat-label"><Icon name={icon} size={15} />{label}</span>
+          <strong className="stat-value">{value === undefined ? '—' : num(value)}</strong>
+          <span className="stat-note">{note}</span>
+        </article>
+      ))}
+    </section>
+
+    <div className="split">
+      <section className="pane pane-glass" aria-labelledby="actions-title">
+        <div className="pane-head">
+          <div><h2 className="pane-title" id="actions-title">اقدام‌های بعدی</h2><p className="pane-note">بر پایه پیام آخر و فاصله زمانی؛ اولویت‌بندی خودکار نیست.</p></div>
+          <Button variant="ghost" size="sm" onClick={load}>به‌روزرسانی</Button>
         </div>
-        <div className="hero-summary" aria-hidden="true"><Icon name="route" size={38} /><span>گفت‌وگو</span><span>پیگیری</span><span>تأیید انسانی</span></div>
+        {!records && !error && <div className="skeleton" role="status" aria-label="در حال بارگذاری" />}
+        {stats && actions.length === 0 && stats.pending === 0 && <Empty title="صف اقدام خالی است">پاسخ، پیگیری یا تأیید معوقی وجود ندارد.</Empty>}
+        {stats && (actions.length > 0 || stats.pending > 0) && <ul className="plain-list">
+          {actions.map(({ tone, icon, label, item }) => (
+            <li key={`${label}-${item.id}`}>
+              <Link href={`/conversations/${item.id}`} className="row-link">
+                <span className="row-icon" data-tone={tone}><Icon name={icon} size={16} /></span>
+                <span className="grow"><strong>{item.contact?.company ?? item.contact?.name ?? 'پرونده بدون نام'}</strong><small>{label} · {item.productCode}</small></span>
+                <Icon name="arrow" size={15} />
+              </Link>
+            </li>
+          ))}
+          {stats.pending > 0 && <li><Link href="/approvals" className="row-link"><span className="row-icon" data-tone="accent"><Icon name="check" size={16} /></span><span className="grow"><strong>{num(stats.pending)} درخواست تأیید منتظر تصمیم است</strong><small>مشاهده صف تأییدهای انسانی</small></span><Icon name="arrow" size={15} /></Link></li>}
+        </ul>}
       </section>
-      {error && <div className="result-box warn" role="alert">{error} <button className="btn btn-outline" onClick={load}>تلاش مجدد</button></div>}
-      <section className="metric-strip" aria-label="آمار پرونده‌ها" aria-busy={!records && !error}>
-        {[
-          ['پرونده‌های فعال', stats?.active, 'به‌جز پرونده‌های بسته', 'active', 'target'],
-          ['مذاکره‌های جدی', stats?.serious, 'وضعیت ثبت‌شده در پرونده', 'serious', 'spark'],
-          ['نیازمند پاسخ یا پیگیری', stats?.needsAttention, 'تعداد پرونده‌های فعال', 'action', 'clock'],
-          ['در انتظار تأیید', stats?.pending, 'درخواست‌های تصمیم‌گیری', 'approvals', 'check'],
-        ].map(([label, value, note, key, icon]) => <div key={label}><Link className="metric-link" href={key === 'approvals' ? '/approvals?status=pending' : '#pipeline'} onClick={() => { if (key !== 'approvals') setQueue(key); }}><span className="metric-label"><Icon name={icon} size={16} />{label}</span><strong>{value === undefined ? '—' : number(value)}</strong><i>{note}</i></Link></div>)}
-      </section>
-      <section className="section-block" id="insights">
-        <div className="section-panel">
-          <div className="panel-heading"><div><p className="eyebrow">براساس رکوردهای فعلی</p><div className="heading-with-help"><h2>اقدام‌های بعدی</h2><HelpTip label="راهنمای صف اقدام‌ها">پیگیری زمانی پیشنهاد می‌شود که سه روز از آخرین پیام شرکت گذشته باشد.</HelpTip></div></div><button className="btn btn-outline" onClick={load}>به‌روزرسانی</button></div>
-          {!records && !error && <p role="status">در حال دریافت اطلاعات…</p>}
-          {stats && <div className="signal-list">
-            {stats.awaitingResponse.slice(0, 10).map((conversation) => <Link href={`/conversations/${conversation.id}`} className="signal-item signal-info" key={conversation.id}><Icon name="inbox" /><div><strong>{conversation.contact?.company ?? conversation.contact?.name ?? 'پرونده بدون نام'}</strong><p>آخرین پیام از طرف مقابل است؛ پاسخ را بررسی کنید.</p></div><Icon name="arrow" size={14} /></Link>)}
-            {stats.overdue.slice(0, 10).map((conversation) => <Link href={`/conversations/${conversation.id}`} className="signal-item signal-warning" key={conversation.id}><Icon name="clock" /><div><strong>{conversation.contact?.company ?? conversation.contact?.name ?? 'پرونده بدون نام'}</strong><p>سه روز از پیام شرکت گذشته است؛ موعد پیگیری رسیده.</p></div><Icon name="arrow" size={14} /></Link>)}
-            {stats.pending > 0 && <Link href="/approvals" className="signal-item"><Icon name="check" /><div><strong>{number(stats.pending)} درخواست تأیید منتظر تصمیم است.</strong></div><Icon name="arrow" size={14} /></Link>}
-            {stats.needsAttention > 10 && <a href="#pipeline" onClick={() => setQueue('action')}>مشاهده تمام موارد در صف اقدام</a>}
-            {stats.needsAttention === 0 && stats.pending === 0 && <p className="muted">فعلاً پاسخ، پیگیری یا تأیید معوقی وجود ندارد.</p>}
-          </div>}
+
+      <section className="pane" aria-labelledby="stages-title">
+        <div className="pane-head"><div><h2 className="pane-title" id="stages-title">توزیع مراحل</h2><p className="pane-note">در نتایج فیلترشده</p></div><Hint label="توزیع مراحل">تعداد پرونده‌ها در هر مرحله از نتایج همین صفحه محاسبه می‌شود. مالک، اولویت و ارزش معامله در مدل داده وجود ندارند و نمایش داده نمی‌شوند.</Hint></div>
+        <div className="stack">
+          {Object.entries(STAGE).map(([key, label]) => {
+            const count = scoped.filter((row) => row.status === key).length;
+            return <div className="meter-row" key={key}>
+              <span><span>{label}</span><bdi>{num(count)}</bdi></span>
+              <meter className="meter" min={0} max={Math.max(scoped.length, 1)} value={count} aria-label={`${label}: ${num(count)} از ${num(scoped.length)}`} />
+            </div>;
+          })}
         </div>
       </section>
-      <section className="section-block section-panel conversation-section" id="pipeline">
-        <div className="section-toolbar"><div><p className="eyebrow">فضای کاری</p><h2 className="section-title">پرونده‌های تجاری</h2></div><div className="search-box"><input type="search" aria-label="جست‌وجوی مکالمات" placeholder="جست‌وجوی شرکت یا محصول" value={query} onChange={(event) => setQuery(event.target.value)} /></div></div>
-        {!records && !error && <div className="skeleton" role="status" aria-label="در حال بارگذاری پرونده‌ها" />}
-        <div className="filters"><Field as="select" label="مرحله" value={stage} onChange={event => setStage(event.target.value)}><option value="all">همه</option>{Object.entries(STATUS_LABEL).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Field><Field as="select" label="بازار" value={market} onChange={event => setMarket(event.target.value)}><option value="">همه</option>{[...new Set(records?.conversations.map(item => item.contact?.country).filter(Boolean))].map(value => <option key={value}>{value}</option>)}</Field><Field label="آخرین پیام از (میلادی)" type="date" value={after} onChange={event => setAfter(event.target.value)} /><Field label="تا (میلادی)" type="date" value={before} onChange={event => setBefore(event.target.value)} /><Field as="select" label="صف کاری" help="برای دیدن پرونده‌هایی که پاسخ یا پیگیری لازم دارند، نیازمند اقدام را انتخاب کنید." value={queue} onChange={event => setQueue(event.target.value)}><option value="all">همه</option><option value="active">فعال</option><option value="serious">جدی</option><option value="action">نیازمند اقدام</option></Field><button className="btn btn-outline" onClick={() => { setQuery(''); setStage('all'); setMarket(''); setAfter(''); setBefore(''); setQueue('all'); }}>پاک کردن فیلترها</button></div>
-        {records && <DataTable rows={filtered} columns={columns} caption="پرونده‌های تجاری · مرتب‌سازی با عنوان ستون" />}
-        {records && <details className="section"><summary>توزیع مراحل در نتایج فیلترشده</summary><div className="pipeline-bars">{Object.entries(STATUS_LABEL).map(([key, label]) => { const count = scoped.filter(row => row.status === key).length; return <label key={key}>{label}: {number(count)}<meter min={0} max={Math.max(scoped.length, 1)} value={count} aria-label={`${label}: ${count}`} /></label>; })}</div><p className="muted">مالک، اولویت، ارزش معامله و موعدهای قراردادی در مدل فعلی ثبت نمی‌شوند؛ برای آن‌ها آمار حدسی نمایش داده نمی‌شود.</p></details>}
-      </section>
-      <section className="section-block">
-        <div className="section-intro"><div><p className="eyebrow">قابلیت‌ها و مسیر توسعه</p><h2>ابزارهای تجارت خارجی</h2></div></div>
-        <div className="feature-grid">{FEATURES.map((feature) => <article className="feature-card" key={feature.title}><div className="feature-top"><span className="feature-icon"><Icon name={feature.icon} /></span><span className="badge">{feature.href ? 'موجود' : 'برنامه‌ریزی‌شده'}</span></div><h3>{feature.title}</h3><p>{feature.text}</p>{feature.href && <Link href={feature.href} className="feature-action">{feature.action ?? 'مشاهده پرونده‌ها'} <Icon name="arrow" size={13} /></Link>}</article>)}</div>
-      </section>
-    </main>
-  );
+    </div>
+
+    <section className="pane" id="inbox" aria-labelledby="inbox-title">
+      <div className="section-head">
+        <div><h2 className="pane-title" id="inbox-title">پرونده‌های تجاری</h2><p className="pane-note">{records ? `${num(scoped.length)} پرونده در فیلتر فعلی` : 'در حال بارگذاری'}</p></div>
+        <div style={{ minWidth: 'min(100%, 260px)' }}>
+          <Field label="جست‌وجو" type="search" placeholder="شرکت، محصول یا متن پیام" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+      </div>
+      <div className="filters" style={{ marginBottom: '1rem' }}>
+        <Field as="select" label="مرحله" value={stage} onChange={(event) => setStage(event.target.value)}>
+          <option value="all">همه</option>{Object.entries(STAGE).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </Field>
+        <Field as="select" label="بازار" value={market} onChange={(event) => setMarket(event.target.value)}>
+          <option value="">همه</option>{markets.map((code) => <option key={code} value={code}>{code}</option>)}
+        </Field>
+        <Field label="آخرین پیام از" type="date" value={after} onChange={(event) => setAfter(event.target.value)} />
+        <Field label="تا" type="date" value={before} onChange={(event) => setBefore(event.target.value)} />
+        <div className="field"><span className="field-label">صف کاری <Hint label="صف کاری">«نیازمند اقدام» پرونده‌هایی را نشان می‌دهد که آخرین پیام از طرف مقابل است یا سه روز از پیام شرکت گذشته است.</Hint></span><Segmented value={queue} onChange={setQueue} options={QUEUE} label="صف کاری" /></div>
+      </div>
+      <div className="btn-row" style={{ marginBottom: '.8rem' }}><Button variant="quiet" size="sm" onClick={clear}>پاک کردن فیلترها</Button></div>
+      {!records && !error && <div className="skeleton" role="status" aria-label="در حال بارگذاری پرونده‌ها" />}
+      {records && filtered.length === 0 && <Empty title="پرونده‌ای مطابق فیلتر نیست">{records.conversations.length ? 'فیلترها را تغییر دهید.' : 'هنوز مکالمه‌ای ثبت نشده است.'}</Empty>}
+      {records && filtered.length > 0 && <DataTable rows={filtered} columns={columns} caption="پرونده‌های تجاری · برای مرتب‌سازی عنوان ستون را انتخاب کنید" />}
+    </section>
+
+    <section aria-labelledby="tools-title">
+      <div className="section-head"><div><h2 className="pane-title" id="tools-title">ابزارهای تجارت</h2><p className="pane-note">هر ابزار مستقل کار می‌کند و نتیجه را در پرونده ثبت می‌کند.</p></div></div>
+      <div className="tool-cards">{TOOLS.map((tool) => <article className="tool-card" key={tool.title}>
+        <div className="tool-card-top"><span className="tool-card-icon"><Icon name={tool.icon} /></span><Icon name="arrow" size={15} /></div>
+        <h3>{tool.title}</h3>
+        <p>{tool.text}</p>
+        <Link href={tool.href}>{tool.cta} <Icon name="arrow" size={13} /></Link>
+      </article>)}</div>
+    </section>
+  </main>;
 }

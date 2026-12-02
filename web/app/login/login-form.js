@@ -1,6 +1,14 @@
 'use client';
 
 import { useState } from 'react';
+import { Field } from '../ui/primitives.js';
+import { Icon } from '../ui/shell.js';
+
+const POINTS = [
+  ['check', 'هر پیام و پیش‌فاکتور از تأیید انسانی عبور می‌کند.'],
+  ['file', 'اتاق اسناد، بهای تمام‌شده و مقایسه تأمین‌کننده در یک فضا.'],
+  ['route', 'پیگیری‌ها و اقدام‌های بعدی، خودکار از رکوردهای واقعی.'],
+];
 
 export default function LoginForm({ demo }) {
   const [error, setError] = useState('');
@@ -10,17 +18,50 @@ export default function LoginForm({ demo }) {
     event.preventDefault();
     setError('');
     setBusy(true);
-    const form = new FormData(event.currentTarget);
+    const data = new FormData(event.currentTarget);
     try {
-      const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? 'ورود ناموفق بود.');
+      const response = await fetch('/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: data.get('email'), password: data.get('password') }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.error ?? 'ورود انجام نشد.');
       window.location.assign('/');
-    } catch (err) {
-      setError(err.message);
+    } catch (issue) {
+      setError(issue.message);
       setBusy(false);
     }
   }
 
-  return <main className="page login-page"><header className="login-intro"><div className="brand-lockup"><div className="brand-mark">N</div><bdi className="brand-name">Negotia</bdi></div><h1>فضای کاری تجارت خارجی</h1><p className="lead">پرونده‌ها، پیگیری‌ها و تأییدهای انسانی را در یک جا مدیریت کنید.</p></header><section className="glass glass-elevated login-card" aria-labelledby="login-title"><h2 id="login-title">ورود به فضای کاری</h2><p className="muted">با حسابی که مدیر فضای کاری ایجاد کرده وارد شوید.</p>{demo && <div className="result-box warn" role="note"><strong>حالت نمایشی فعال است</strong><p>این فضای کاری داده نمونه دارد و برای نمایش است، نه استفاده عملیاتی. ورود با حساب نمایشی:</p><p dir="ltr"><bdi>{demo.email}</bdi> / <bdi>{demo.password}</bdi></p></div>}<form onSubmit={submit}><fieldset className="calculator-fields" disabled={busy}><div className="form-row"><label htmlFor="email">ایمیل</label><input id="email" name="email" type="email" dir="ltr" autoComplete="username" maxLength={254} defaultValue={demo?.email ?? ''} required /></div><div className="form-row"><label htmlFor="password">گذرواژه</label><input id="password" name="password" type="password" dir="ltr" autoComplete="current-password" maxLength={256} defaultValue={demo?.password ?? ''} required /></div><button className="btn" type="submit">{busy ? 'در حال ورود…' : 'ورود'}</button></fieldset></form>{error && <p className="result-box warn" role="alert">{error}</p>}<p className="muted small">ثبت‌نام عمومی فعال نیست؛ برای دریافت حساب با مدیر خود تماس بگیرید.</p></section></main>;
+  return <main className="auth">
+    <section className="auth-copy">
+      <div className="brand"><span className="brand-logo">N</span><span className="brand-copy"><strong>Negotia</strong><span>trade workspace</span></span></div>
+      <div>
+        <p className="eyebrow">فضای کاری تجارت خارجی</p>
+        <h1>معامله را از گفت‌وگو تا تصمیم هدایت کنید.</h1>
+        <p className="lead">Negotia مکالمه، شرایط، اسناد و بهای تمام‌شده را کنار هم می‌گذارد تا تیم شما پیش از هر اقدام، تصویر کامل داشته باشد.</p>
+      </div>
+      <div className="auth-points">{POINTS.map(([icon, text]) => <div key={text}><Icon name={icon} size={16} /><span>{text}</span></div>)}</div>
+    </section>
+
+    <section className="auth-card" aria-labelledby="signin">
+      <h2 id="signin">ورود به فضای کاری</h2>
+      <p className="muted small">با حسابی که مدیر فضای کاری ساخته است وارد شوید.</p>
+      {demo && <div className="demo-box" role="note">
+        <strong>حالت نمایشی روشن است</strong>
+        <span>داده‌های این فضا نمونه‌اند و برای استفاده عملیاتی نیستند.</span>
+        <span><code>{demo.email}</code> / <code>{demo.password}</code></span>
+      </div>}
+      <form onSubmit={submit} noValidate>
+        <fieldset disabled={busy}>
+          <Field label="ایمیل" name="email" type="email" dir="ltr" autoComplete="username" maxLength={254} defaultValue={demo?.email ?? ''} required />
+          <div style={{ height: '.7rem' }} />
+          <Field label="گذرواژه" name="password" type="password" dir="ltr" autoComplete="current-password" maxLength={256} defaultValue={demo?.password ?? ''} required />
+          {error && <p className="notice" data-tone="danger" role="alert">{error}</p>}
+          <button type="submit" className="btn" disabled={busy}>{busy ? 'در حال ورود…' : 'ورود'}</button>
+        </fieldset>
+      </form>
+      <p className="muted small" style={{ marginTop: '.8rem' }}>ثبت‌نام عمومی وجود ندارد؛ برای ساخت حساب با مدیر فضای کاری تماس بگیرید.</p>
+    </section>
+  </main>;
 }
