@@ -7,10 +7,41 @@ export function GlassSurface({ as: Tag = 'section', variant = 'medium', classNam
 export function GlassButton({ busy, children, disabled, ...props }) { return <button type="button" className="btn" disabled={disabled || busy} aria-busy={busy || undefined} {...props}>{busy ? 'در حال انجام…' : children}</button>; }
 export function DealStatusBadge({ status }) { return <span className={`badge badge-${status}`}>{STATUS_LABEL[status] ?? status}</span>; }
 export function AISuggestionBadge() { return <span className="badge badge-open">پیشنهاد خودکار · نیازمند بررسی انسان</span>; }
-export function Field({ label, error, id: suppliedId, as: Tag = 'input', ...props }) {
+export function HelpTip({ label, children }) {
+  const id = useId();
+  const trigger = useRef(null);
+  const [position, setPosition] = useState(null);
+  function show() {
+    const rect = trigger.current.getBoundingClientRect();
+    const width = Math.min(224, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12));
+    setPosition(rect.bottom + 120 <= window.innerHeight
+      ? { width, left, top: rect.bottom }
+      : { width, left, bottom: window.innerHeight - rect.top });
+  }
+  function hide() { setPosition(null); }
+  const open = position !== null;
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event) { if (event.key === 'Escape') hide(); }
+    window.addEventListener('keydown', dismiss);
+    window.addEventListener('resize', hide);
+    window.addEventListener('scroll', hide, true);
+    return () => {
+      window.removeEventListener('keydown', dismiss);
+      window.removeEventListener('resize', hide);
+      window.removeEventListener('scroll', hide, true);
+    };
+  }, [open]);
+  return <span className="help-tip" onPointerEnter={event => { if (event.pointerType === 'mouse') show(); }} onPointerLeave={event => { if (event.pointerType === 'mouse' && document.activeElement !== trigger.current) hide(); }}>
+    <button ref={trigger} className="help-tip-trigger" type="button" aria-label={label} aria-describedby={id} onFocus={show} onBlur={hide} onClick={show}>?</button>
+    <span className="help-tip-popup" id={id} role="tooltip" hidden={!open} style={position ?? undefined}><span>{children}</span></span>
+  </span>;
+}
+export function Field({ label, error, help, id: suppliedId, as: Tag = 'input', ...props }) {
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
-  return <div className="form-row"><label htmlFor={id}>{label}</label><Tag id={id} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined} {...props} />{error && <p id={`${id}-error`} className="field-error">{error}</p>}</div>;
+  return <div className="form-row"><div className="field-label"><label htmlFor={id}>{label}</label>{help && <HelpTip label={`راهنمای ${label}`}>{help}</HelpTip>}</div><Tag id={id} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined} {...props} />{error && <p id={`${id}-error`} className="field-error">{error}</p>}</div>;
 }
 export function ErrorNotice({ error, retry }) { return error ? <div className="result-box warn" role="alert">{error} <a href="/login">ورود مجدد</a>{retry && <button type="button" className="btn btn-outline" onClick={retry}>تلاش مجدد</button>}</div> : null; }
 export function GlassModal({ open, title, children, onClose }) {

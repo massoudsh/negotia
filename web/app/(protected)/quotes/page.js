@@ -68,7 +68,7 @@ export default function QuotesPage() {
           <div className="section-header"><h2>پیشنهاد {index + 1}</h2>{quotes.length > 1 && <GlassButton onClick={() => remove(index)}>حذف</GlassButton>}</div>
           <div className="grid-2">
             <Field label="نام تأمین‌کننده" required maxLength={120} value={quote.supplier} onChange={(event) => update(index, 'supplier', event.target.value)} />
-            <Field as="select" label="اینکوترم" value={quote.incoterm} onChange={(event) => update(index, 'incoterm', event.target.value)}>{Object.entries(INCOTERMS).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}</Field>
+            <Field as="select" label="اینکوترم" help="این شرط تعیین می‌کند کدام هزینه‌های حمل، بیمه و ترخیص در برآورد به خریدار تخصیص پیدا می‌کند." value={quote.incoterm} onChange={(event) => update(index, 'incoterm', event.target.value)}>{Object.entries(INCOTERMS).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}</Field>
             <Field label="قیمت واحد" type="number" min="0.000001" step="any" required value={quote.unitPrice} onChange={(event) => update(index, 'unitPrice', event.target.value)} />
             <Field label="مقدار سفارش" type="number" min="0.000001" step="any" required value={quote.quantity} onChange={(event) => update(index, 'quantity', event.target.value)} />
             <Field label="کرایه حمل اصلی" type="number" min="0" step="any" value={quote.freight} onChange={(event) => update(index, 'freight', event.target.value)} />

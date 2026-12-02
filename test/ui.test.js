@@ -24,6 +24,14 @@ test('shared fields associate labels and errors, and busy buttons disable action
   assert.match(button, /aria-busy="true"/);
 });
 
+test('contextual help renders a named, keyboard-focusable control with a separate tooltip', () => {
+  const html = render(components.Field, { label: 'اینکوترم', help: 'چه کسی هزینه را می‌پردازد؟' });
+  const descriptionId = html.match(/<button[^>]+aria-describedby="([^"]+)"/)[1];
+  assert.match(html, /type="button" aria-label="راهنمای اینکوترم"/);
+  assert.ok(html.includes(`id="${descriptionId}" role="tooltip" hidden=""`));
+  assert.match(html, /چه کسی هزینه را می‌پردازد؟/);
+});
+
 test('table renders at most twenty of ten thousand rows and uses semantic sorting controls', () => {
   const rows = Array.from({ length: 10000 }, (_, id) => ({ id: String(id), name: `row-${id}` }));
   const html = render(components.DataTable, { rows, columns: [{ key: 'name', label: 'Name', value: row => row.name }], caption: 'Deals' });

@@ -8,17 +8,23 @@ const UserContext = createContext(null);
 export const useCurrentUser = () => useContext(UserContext);
 const ROLE_LABEL = { admin: 'مدیر', reviewer: 'بازبین', viewer: 'فقط مشاهده' };
 
-const navItems = [
-  { href: '/', label: 'مرکز فرمان', icon: 'grid' },
-  { href: '/trade-lab', label: 'شبیه‌ساز تجارت', icon: 'route', demoOnly: true },
-  { href: '/investor-demo', label: 'دموی سرمایه‌گذار', icon: 'target', demoOnly: true },
-  { href: '/#pipeline', label: 'فرصت‌های تجاری', icon: 'target' },
-  { href: '/#insights', label: 'اقدام‌های بعدی', icon: 'spark' },
-  { href: '/landed-cost', label: 'بهای تمام‌شده', icon: 'chart' },
-  { href: '/library', label: 'طرف‌ها و محصولات', icon: 'grid' },
-  { href: '/quotes', label: 'مقایسه تأمین‌کننده', icon: 'chart' },
-  { href: '/documents', label: 'اسناد و شواهد', icon: 'file' },
-  { href: '/approvals', label: 'تأییدهای انسانی', icon: 'check' },
+const navGroups = [
+  { label: 'فضای کاری', items: [
+    { href: '/', label: 'مرکز فرمان', icon: 'grid' },
+    { href: '/#pipeline', label: 'پرونده‌های تجاری', icon: 'target' },
+    { href: '/#insights', label: 'اقدام‌های بعدی', icon: 'spark' },
+    { href: '/approvals', label: 'تأییدهای انسانی', icon: 'check' },
+  ] },
+  { label: 'ابزارهای تجارت', items: [
+    { href: '/landed-cost', label: 'بهای تمام‌شده', icon: 'chart' },
+    { href: '/quotes', label: 'مقایسه تأمین‌کننده', icon: 'compare' },
+    { href: '/documents', label: 'اسناد و شواهد', icon: 'file' },
+    { href: '/library', label: 'طرف‌ها و محصولات', icon: 'inbox' },
+  ] },
+  { label: 'محیط نمایشی', demoOnly: true, items: [
+    { href: '/trade-lab', label: 'شبیه‌ساز تجارت', icon: 'route' },
+    { href: '/investor-demo', label: 'دموی سرمایه‌گذار', icon: 'target' },
+  ] },
 ];
 
 function Icon({ name, size = 18 }) {
@@ -26,6 +32,7 @@ function Icon({ name, size = 18 }) {
     inbox: <><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z" /><path d="M3 13h4l1.5 2h6L16 13h5" /></>,
     grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
     target: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4" /><path d="M12 3v3M21 12h-3M12 21v-3M3 12h3" /></>,
+    compare: <><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4" /></>,
     chart: <><path d="M4 19V5M4 19h17" /><path d="m7 15 4-4 3 2 5-7" /></>,
     file: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></>,
     route: <><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="6" r="2.5" /><path d="M8 18h3a4 4 0 0 0 4-4v-4a4 4 0 0 1 4-4" /></>,
@@ -87,11 +94,13 @@ export default function AppShell({ children, user, environment, demo = false }) 
   }, [mobileOpen]);
 
   function navigation(label) {
-    return <nav className="main-nav" aria-label={label}>{navItems.filter((item) => demo || !item.demoOnly).map((item) => {
-      const isActive = item.href.includes('#') ? pathname === '/' && item.href === `/${hash}` : item.href === '/' ? pathname === '/' && !hash : pathname.startsWith(item.href);
-      return <Link key={item.href} href={item.href} className={`nav-item ${isActive ? 'active' : ''}`} aria-current={isActive ? 'location' : undefined} onClick={() => { setMobileOpen(false); setHash(item.href.includes('#') ? `#${item.href.split('#')[1]}` : ''); }}><Icon name={item.icon} /><span>{item.label}</span></Link>;
-    })}</nav>;
+    return <nav className="main-nav" aria-label={label}>{navGroups.filter(group => demo || !group.demoOnly).map(group => <div className="nav-group" key={group.label}><span className="nav-label">{group.label}</span>{group.items.map(item => {
+      const isActive = item.href.includes('#') ? pathname === '/' && item.href === `/${hash}` : item.href === '/' ? pathname === '/' && !hash : pathname === item.href;
+      return <Link key={item.href} href={item.href} className={`nav-item ${isActive ? 'active' : ''}`} aria-current={isActive ? (item.href.includes('#') ? 'location' : 'page') : undefined} onClick={() => { setMobileOpen(false); setHash(item.href.includes('#') ? `#${item.href.split('#')[1]}` : ''); }}><Icon name={item.icon} /><span>{item.label}</span></Link>;
+    })}</div>)}</nav>;
   }
+
+  const sectionName = pathname.startsWith('/conversations/') ? 'جزئیات پرونده' : navGroups.flatMap(group => group.items).find(item => (pathname === '/' && hash ? `/${hash}` : pathname) === item.href)?.label ?? 'مرکز فرمان';
 
   return (
     <div className="app-shell">
@@ -106,9 +115,8 @@ export default function AppShell({ children, user, environment, demo = false }) 
         </div>
 
         <div className="workspace-switcher">
-          <span className="workspace-dot" />
-          <span>فضای کاری تجارت خارجی</span>
-          <span className="chevron">⌄</span>
+          <span className="workspace-dot" aria-hidden="true" />
+          <span>{demo ? 'فضای کاری نمایشی' : 'فضای کاری تجارت خارجی'}</span>
         </div>
 
         {navigation('ناوبری اصلی')}
@@ -129,8 +137,8 @@ export default function AppShell({ children, user, environment, demo = false }) 
         </header>
         <div id="mobile-navigation" className="mobile-navigation" hidden={!mobileOpen}>{navigation('ناوبری موبایل')}</div>
         <header className="topbar">
-          <div className="breadcrumb"><span>فضای کاری</span><span className="breadcrumb-separator">/</span><strong>{pathname.startsWith('/landed-cost') ? 'بهای تمام‌شده' : pathname.startsWith('/approvals') ? 'تأییدهای انسانی' : pathname.startsWith('/conversations/') ? 'جزئیات مکالمه' : 'مرکز فرمان'}</strong></div>
-          <div className="topbar-actions"><span className="environment">{environment}</span><label>پوسته <select value={theme} onChange={changeTheme}><option value="system">سیستم</option><option value="light">روشن</option><option value="dark">تیره</option></select></label><Link className="btn btn-outline" href="/#pipeline">جست‌وجوی پرونده</Link><Link className="btn btn-outline" href="/approvals">صف تأییدها</Link><button className="btn btn-outline" onClick={signOut}>خروج</button></div>
+          <div className="breadcrumb"><span>فضای کاری</span><span className="breadcrumb-separator" aria-hidden="true">/</span><strong>{sectionName}</strong></div>
+          <div className="topbar-actions"><span className="environment">{environment}</span><label className="theme-picker"><span>پوسته</span><select aria-label="پوسته" value={theme} onChange={changeTheme}><option value="system">سیستم</option><option value="light">روشن</option><option value="dark">تیره</option></select></label><button className="btn btn-outline" onClick={signOut}>خروج</button></div>
         </header>
         {logoutError && <p className="result-box warn" role="alert">{logoutError}</p>}
         {demo && <p className="demo-banner" role="status">حالت نمایشی فعال است · داده‌های این فضای کاری نمونه‌اند و برای استفاده عملیاتی نیستند.</p>}
