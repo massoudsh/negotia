@@ -11,6 +11,7 @@ const ROLE_LABEL = { admin: 'مدیر', reviewer: 'بازبین', viewer: 'فق�
 const navItems = [
   { href: '/', label: 'مرکز فرمان', icon: 'grid' },
   { href: '/trade-lab', label: 'شبیه‌ساز تجارت', icon: 'route', demoOnly: true },
+  { href: '/investor-demo', label: 'دموی سرمایه‌گذار', icon: 'target', demoOnly: true },
   { href: '/#pipeline', label: 'فرصت‌های تجاری', icon: 'target' },
   { href: '/#insights', label: 'اقدام‌های بعدی', icon: 'spark' },
   { href: '/landed-cost', label: 'بهای تمام‌شده', icon: 'chart' },
