@@ -20,8 +20,11 @@ export default function ApprovalsPage() {
   const [reason, setReason] = useState('');
   const [limit, setLimit] = useState(20);
 
+  const [requestId, setRequestId] = useState('');
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('status') === 'pending') setFilter('pending');
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('status') === 'pending') setFilter('pending');
+    setRequestId(params.get('request') ?? '');
   }, []);
 
   const load = useCallback(async () => {
@@ -41,7 +44,7 @@ export default function ApprovalsPage() {
     finally { setBusyId(null); }
   }
 
-  const visible = useMemo(() => (records ?? []).filter((item) => filter === 'all' || item.status === filter), [records, filter]);
+  const visible = useMemo(() => (records ?? []).filter((item) => requestId ? item.id === requestId : filter === 'all' || item.status === filter), [records, filter, requestId]);
   const count = (status) => (records ?? []).filter((item) => item.status === status).length;
 
   return <main className="page">
@@ -71,7 +74,10 @@ export default function ApprovalsPage() {
       <div className="section-head">
         <div><h2 className="pane-title" id="queue-title">درخواست‌ها</h2><p className="pane-note">{records ? `${num(visible.length)} در فیلتر فعلی` : 'در حال بارگذاری'}</p></div>
         <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <Segmented value={filter} onChange={setFilter} options={FILTERS} label="فیلتر وضعیت" />
+          {requestId ? <Button variant="ghost" onClick={() => {
+            window.history.replaceState(null, '', '/approvals');
+            setRequestId('');
+          }}>نمایش همه درخواست‌ها</Button> : <Segmented value={filter} onChange={setFilter} options={FILTERS} label="فیلتر وضعیت" />}
           <Hint label="تصمیم تأیید">تأیید فقط وضعیت درخواست را تغییر می‌دهد؛ پیام ارسال نمی‌شود و سفارشی ساخته نمی‌شود.</Hint>
         </div>
       </div>

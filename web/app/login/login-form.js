@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Field } from '../ui/primitives.js';
+import { Button, Field } from '../ui/primitives.js';
 import { Icon } from '../ui/shell.js';
 
 const POINTS = [
@@ -35,7 +35,7 @@ export default function LoginForm({ demo }) {
 
   return <main className="auth">
     <section className="auth-copy">
-      <div className="brand"><span className="brand-logo">N</span><span className="brand-copy"><strong>Negotia</strong><span>trade workspace</span></span></div>
+      <div className="brand"><span className="brand-logo"><Icon name="brand" size={24} /></span><span className="brand-copy"><strong>Negotia</strong><span>Trade operations</span></span></div>
       <div>
         <p className="eyebrow">فضای کاری تجارت خارجی</p>
         <h1>معامله را از گفت‌وگو تا تصمیم هدایت کنید.</h1>
@@ -58,7 +58,7 @@ export default function LoginForm({ demo }) {
           <div style={{ height: '.7rem' }} />
           <Field label="گذرواژه" name="password" type="password" dir="ltr" autoComplete="current-password" maxLength={256} defaultValue={demo?.password ?? ''} required />
           {error && <p className="notice" data-tone="danger" role="alert">{error}</p>}
-          <button type="submit" className="btn" disabled={busy}>{busy ? 'در حال ورود…' : 'ورود'}</button>
+          <Button type="submit" busy={busy}>{busy ? 'در حال ورود…' : 'ورود به فضای کاری'} <Icon name="arrow" size={16} /></Button>
         </fieldset>
       </form>
       <p className="muted small" style={{ marginTop: '.8rem' }}>ثبت‌نام عمومی وجود ندارد؛ برای ساخت حساب با مدیر فضای کاری تماس بگیرید.</p>

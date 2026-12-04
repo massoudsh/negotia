@@ -11,6 +11,7 @@ const ROLE = { admin: 'مدیر', reviewer: 'بازبین', viewer: 'فقط مش
 const NAV = [
   { title: 'فضای کاری', items: [
     { href: '/', label: 'مرکز فرمان', icon: 'grid' },
+    { href: '/#alerts', label: 'میز هشدارها', icon: 'bell' },
     { href: '/#inbox', label: 'پرونده‌ها', icon: 'inbox' },
     { href: '/approvals', label: 'تأییدهای انسانی', icon: 'check' },
   ] },
@@ -27,6 +28,9 @@ const NAV = [
 ];
 
 const PATHS = {
+  bell: <><path d="M18 8a6 6 0 0 0-12 0c0 6-2 6-2 8h16c0-2-2-2-2-8M10 20h4" /></>,
+  refresh: <><path d="M20 6v5h-5M4 18v-5h5" /><path d="M19 11a7 7 0 0 0-12-5l-2 2m0 5a7 7 0 0 0 12 5l2-2" /></>,
+  brand: <><path d="M5 18V6h4l6 12h4V6M5 6l14 12" /><path d="M15 6h4v4" /></>,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   inbox: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5z" /><path d="M4 13h4l1.5 2.2h5L16 13h4" /></>,
   check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.7 2.7L16 9" /></>,
@@ -119,14 +123,14 @@ export default function AppShell({ children, user, environment, demo = false }) 
     return NAV.filter((group) => demo || !group.demo).map((group) => <div className="nav-group" key={group.title}>
       <span className="nav-group-title">{group.title}</span>
       {group.items.map((item) => {
-        const active = item.href.includes('#') ? pathname === '/' && item.href === current : pathname === item.href;
+        const active = item.href.includes('#') ? pathname === '/' && item.href === current : pathname === item.href && (item.href !== '/' || !hash);
         return <Link key={item.href} href={item.href} className="nav-link" aria-current={active ? (item.href.includes('#') ? 'location' : 'page') : undefined} title={item.label}
           onClick={() => { setMenuOpen(false); onNavigate?.(); }}><Icon name={item.icon} /><span>{item.label}</span></Link>;
       })}
     </div>);
   }
 
-  const brand = <Link href="/" className="brand"><span className="brand-logo">N</span><span className="brand-copy"><strong>Negotia</strong><span>trade workspace</span></span></Link>;
+  const brand = <Link href="/" className="brand"><span className="brand-logo"><Icon name="brand" size={24} /></span><span className="brand-copy"><strong>Negotia</strong><span>Trade operations</span></span></Link>;
   const themeSwitch = <div className="theme-switch" role="group" aria-label="پوسته">
     {[['system', 'auto', 'پوسته سیستم'], ['light', 'sun', 'پوسته روشن'], ['dark', 'moon', 'پوسته تیره']].map(([value, icon, label]) =>
       <button key={value} type="button" aria-pressed={theme === value} aria-label={label} title={label} onClick={() => pickTheme(value)}><Icon name={icon} size={16} /></button>)}
@@ -151,7 +155,7 @@ export default function AppShell({ children, user, environment, demo = false }) 
           <Icon name={menuOpen ? 'close' : 'menu'} />
         </button>
       </header>
-      <div id="mobile-nav" className="pane" hidden={!menuOpen} style={{ margin: '.75rem', display: menuOpen ? 'block' : 'none' }}>
+      <div id="mobile-nav" className="pane" hidden={!menuOpen}>
         <nav aria-label="ناوبری موبایل">{links()}</nav>
       </div>
 

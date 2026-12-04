@@ -5,11 +5,24 @@ import Link from 'next/link';
 import { Icon } from '../ui/shell';
 import { Badge, Button, DataTable, Empty, Field, Hint, Notice, Segmented } from '../ui/primitives';
 import { api } from '../../lib/api';
-import { summarizeDashboard } from '../../lib/dashboard';
-import { day, num } from '../ui/format';
+import { day, moment, num } from '../ui/format';
 
 const STAGE = { open: 'باز', awaiting_reply: 'در انتظار پاسخ', serious: 'جدی', closed: 'بسته' };
 const QUEUE = [['all', 'همه'], ['active', 'فعال'], ['serious', 'جدی'], ['action', 'نیازمند اقدام']];
+
+const ALERTS = {
+  approval: { label: 'تأیید انسانی', icon: 'check', tone: 'accent', action: 'بازبینی درخواست' },
+  followup: { label: 'پیگیری سررسیدشده', icon: 'clock', tone: 'warn', action: 'مشاهده مکالمه' },
+  reply: { label: 'پاسخ لازم است', icon: 'inbox', tone: 'info', action: 'مشاهده مکالمه' },
+  documents: { label: 'کسری اسناد', icon: 'file', tone: 'warn', action: 'بررسی چک‌لیست' },
+};
+const ALERT_FILTERS = [['all', 'همه هشدارها'], ...Object.entries(ALERTS).map(([key, { label }]) => [key, label])];
+
+function alertLink(alert) {
+  if (alert.kind === 'approval') return `/approvals?request=${encodeURIComponent(alert.id)}`;
+  if (alert.kind === 'documents') return `/documents?deal=${encodeURIComponent(alert.dealId)}`;
+  return `/conversations/${encodeURIComponent(alert.dealId)}#messages`;
+}
 
 const TOOLS = [
   { icon: 'chart', tone: 'accent', title: 'بهای تمام‌شده', text: 'هزینه خرید، حمل، بیمه و گمرک را با نرخ دستی به تومان تبدیل کنید.', href: '/landed-cost', cta: 'محاسبه هزینه' },
@@ -21,6 +34,9 @@ const TOOLS = [
 export default function DashboardPage() {
   const [records, setRecords] = useState(null);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [alertKind, setAlertKind] = useState('all');
+  const [alertLimit, setAlertLimit] = useState(6);
   const [query, setQuery] = useState('');
   const [stage, setStage] = useState('all');
   const [market, setMarket] = useState('');
@@ -30,10 +46,10 @@ export default function DashboardPage() {
 
   async function load() {
     setError('');
-    try {
-      const [conversations, approvals] = await Promise.all([api('/api/conversations'), api('/api/approvals')]);
-      setRecords({ conversations, approvals });
-    } catch (issue) { setError(issue.message); }
+    setLoading(true);
+    try { setRecords(await api('/api/dashboard')); }
+    catch (issue) { setError(issue.message); }
+    finally { setLoading(false); }
   }
   useEffect(() => { load(); }, []);
 
@@ -47,25 +63,18 @@ export default function DashboardPage() {
       && (!before || last <= before);
   }), [records, query, stage, market, after, before]);
 
-  const stats = useMemo(() => records
-    ? summarizeDashboard(scoped, records.approvals.filter((approval) => scoped.some((conversation) => conversation.id === approval.payload.conversationId)))
-    : null, [scoped, records]);
-
-  const actionIds = useMemo(() => new Set([...(stats?.awaitingResponse ?? []), ...(stats?.overdue ?? [])].map((item) => item.id)), [stats]);
-
-  const filtered = useMemo(() => scoped.filter((conversation) => queue === 'all'
+  const deals = useMemo(() => new Map((records?.conversations ?? []).map((deal) => [deal.id, deal])), [records]);
+  const alerts = records?.alerts ?? [];
+  const visibleAlerts = alerts.filter(({ kind }) => alertKind === 'all' || kind === alertKind);
+  const actionIds = useMemo(() => new Set((records?.alerts ?? []).map(({ dealId }) => dealId)), [records]);
+  const filtered = scoped.filter((conversation) => queue === 'all'
     || (queue === 'active' && conversation.status !== 'closed')
     || (queue === 'serious' && conversation.status === 'serious')
-    || (queue === 'action' && actionIds.has(conversation.id))), [scoped, queue, actionIds]);
-
-  const actions = useMemo(() => {
-    const seen = new Set((stats?.awaitingResponse ?? []).map((item) => item.id));
-    const overdue = (stats?.overdue ?? []).filter((item) => !seen.has(item.id) && seen.add(item.id));
-    return [
-      ...(stats?.awaitingResponse ?? []).map((item) => ({ tone: 'info', icon: 'inbox', label: 'پاسخ شما منتظر است', item })),
-      ...overdue.map((item) => ({ tone: 'warn', icon: 'clock', label: 'موعد پیگیری رسیده', item })),
-    ].slice(0, 8);
-  }, [stats]);
+    || (queue === 'action' && actionIds.has(conversation.id)));
+  const totals = (records?.conversations ?? []).reduce((result, deal) => {
+    result[deal.status] = (result[deal.status] ?? 0) + 1;
+    return result;
+  }, {});
 
   const columns = useMemo(() => [
     { key: 'company', label: 'طرف تجاری', value: (row) => row.contact?.company ?? row.contact?.name ?? '', render: (row) => <Link href={`/conversations/${row.id}`}><bdi>{row.contact?.company ?? row.contact?.name ?? 'بدون نام'}</bdi></Link> },
@@ -79,64 +88,70 @@ export default function DashboardPage() {
   const markets = [...new Set((records?.conversations ?? []).map((item) => item.contact?.country).filter(Boolean))];
   const clear = () => { setQuery(''); setStage('all'); setMarket(''); setAfter(''); setBefore(''); setQueue('all'); };
 
-  return <main className="page">
-    <header className="hero">
-      <p className="eyebrow">مرکز فرمان</p>
-      <h1 className="hero-title">امروز چه چیزی<br />منتظر تصمیم شماست؟</h1>
-      <p className="hero-lead">Negotia از رکوردهای همین فضای کاری، پرونده‌های نیازمند پاسخ، پیگیری و تأیید را جدا می‌کند. هیچ عدد یا هشداری شبیه‌سازی نشده است.</p>
-      <div className="hero-row">
-        <a href="#inbox" className="btn">جست‌وجوی پرونده‌ها <Icon name="arrow" size={16} /></a>
-        <Link href="/approvals" className="btn btn-ghost">صف تأییدها {stats ? <span className="badge badge-pending">{num(stats.pending)}</span> : null}</Link>
+  return <main className="page command" aria-busy={loading}>
+    <header className="command-header">
+      <div>
+        <p className="eyebrow">میز عملیات تجارت خارجی</p>
+        <h1 className="page-title">مرکز فرمان تجارت</h1>
+        <p className="page-lead">هشدارها، پرونده‌ها و ابزارهای تصمیم‌گیری در یک نما.</p>
+      </div>
+      <div className="command-refresh">
+        <Button variant="ghost" busy={loading} onClick={load}><Icon name="refresh" size={17} /> {loading ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی'}</Button>
+        {records && <p className="pane-note" role="status">آخرین دریافت: {moment(records.refreshedAt)}</p>}
       </div>
     </header>
+    {error && <Notice tone="danger" role="alert">{error}{records && ' · اطلاعات آخرین دریافت نمایش داده می‌شود.'} <Button variant="ghost" size="sm" busy={loading} onClick={load}>تلاش مجدد</Button></Notice>}
 
-    {error && <Notice tone="danger" role="alert">{error} <Button variant="ghost" size="sm" onClick={load}>تلاش مجدد</Button></Notice>}
-
-    <section className="stat-grid" aria-label="خلاصه پرونده‌ها" aria-busy={!records && !error}>
+    <section className="stat-grid command-stats" aria-label="خلاصه فضای کاری">
       {[
-        ['پرونده‌های فعال', stats?.active, 'به‌جز پرونده‌های بسته', 'inbox', ''],
-        ['مذاکره جدی', stats?.serious, 'بر پایه وضعیت ثبت‌شده', 'spark', 'accent'],
-        ['نیازمند اقدام', stats?.needsAttention, 'پاسخ یا پیگیری معوق', 'clock', 'warn'],
-        ['در انتظار تأیید', stats?.pending, 'تصمیم انسانی', 'check', ''],
-      ].map(([label, value, note, icon, tone]) => (
-        <article className="stat" key={label} data-tone={tone || undefined}>
-          <span className="stat-label"><Icon name={icon} size={15} />{label}</span>
-          <strong className="stat-value">{value === undefined ? '—' : num(value)}</strong>
+        ['پرونده فعال', records && deals.size - (totals.closed ?? 0), 'پرونده‌های باز', 'inbox', '', '#inbox', () => { clear(); setQueue('active'); }],
+        ['مذاکره جدی', records && (totals.serious ?? 0), 'وضعیت ثبت‌شده', 'spark', 'accent', '#inbox', () => { clear(); setQueue('serious'); }],
+        ['هشدار باز', records && alerts.length, 'همه دسته‌های هشدار', 'bell', 'warn', '#alerts', () => { setAlertKind('all'); setAlertLimit(6); }],
+        ['در انتظار تأیید', records && alerts.filter(({ kind }) => kind === 'approval').length, 'نیازمند تصمیم انسانی', 'check', 'accent', '#alerts', () => { setAlertKind('approval'); setAlertLimit(6); }],
+      ].map(([label, value, note, icon, tone, href, onClick]) => (
+        <a className="stat" key={label} data-tone={tone || undefined} href={href} onClick={onClick}>
+          <span className="stat-label"><Icon name={icon} size={17} />{label}</span>
+          <strong className="stat-value">{value == null ? '—' : num(value)}</strong>
           <span className="stat-note">{note}</span>
-        </article>
+        </a>
       ))}
     </section>
 
-    <div className="split">
-      <section className="pane pane-glass" aria-labelledby="actions-title">
+    <div className="command-grid">
+      <section id="alerts" className="pane alert-desk" aria-labelledby="actions-title">
         <div className="pane-head">
-          <div><h2 className="pane-title" id="actions-title">اقدام‌های بعدی</h2><p className="pane-note">بر پایه پیام آخر و فاصله زمانی؛ اولویت‌بندی خودکار نیست.</p></div>
-          <Button variant="ghost" size="sm" onClick={load}>به‌روزرسانی</Button>
+          <div><h2 className="pane-title" id="actions-title">میز هشدارها</h2><p className="pane-note">سراسری؛ فیلترهای پرونده این هشدارها را پنهان نمی‌کنند.</p></div>
+          <Hint label="ترتیب هشدارها">ابتدا تأیید، سپس پیگیری سررسیدشده، پاسخ و کسری اسناد. در هر دسته، قدیمی‌ترین مورد اول است. کسری اسناد فقط برای پرونده باز با آخرین پیش‌فاکتور تأییدشده نمایش داده می‌شود.</Hint>
         </div>
-        {!records && !error && <div className="skeleton" role="status" aria-label="در حال بارگذاری" />}
-        {stats && actions.length === 0 && stats.pending === 0 && <Empty title="صف اقدام خالی است">پاسخ، پیگیری یا تأیید معوقی وجود ندارد.</Empty>}
-        {stats && (actions.length > 0 || stats.pending > 0) && <ul className="plain-list">
-          {actions.map(({ tone, icon, label, item }) => (
-            <li key={`${label}-${item.id}`}>
-              <Link href={`/conversations/${item.id}`} className="row-link">
-                <span className="row-icon" data-tone={tone}><Icon name={icon} size={16} /></span>
-                <span className="grow"><strong>{item.contact?.company ?? item.contact?.name ?? 'پرونده بدون نام'}</strong><small>{label} · {item.productCode}</small></span>
-                <Icon name="arrow" size={15} />
+        <Segmented value={alertKind} onChange={(kind) => { setAlertKind(kind); setAlertLimit(6); }} options={ALERT_FILTERS} label="نوع هشدار" />
+        {!records && loading && <div className="skeleton" role="status" aria-label="در حال بارگذاری هشدارها" />}
+        {records && visibleAlerts.length === 0 && <Empty title="هشداری در این نما وجود ندارد">{error ? 'این نتیجه بر اساس آخرین دریافت موفق است.' : 'در داده‌های دریافت‌شده موردی برای این فیلتر یافت نشد.'}</Empty>}
+        {visibleAlerts.length > 0 && <ul className="plain-list alert-list">
+          {visibleAlerts.slice(0, alertLimit).map((alert) => {
+            const { icon, tone, label, action } = ALERTS[alert.kind];
+            const deal = deals.get(alert.dealId);
+            return <li key={`${alert.kind}:${alert.id}`}>
+              <Link href={alertLink(alert)} className="row-link alert-link">
+                <span className="row-icon" data-tone={tone}><Icon name={icon} size={18} /></span>
+                <span className="grow"><strong>{label} · <bdi>{deal?.contact?.company ?? deal?.contact?.name ?? deal?.productCode ?? 'پرونده تجاری'}</bdi></strong>
+                  <small>{alert.missing?.join('، ') ?? (alert.kind === 'approval' ? (alert.type === 'proforma' ? 'پیش‌فاکتور' : 'پیش‌نویس پیام') : deal?.productCode)}{alert.at && ` · ${moment(alert.at)}`}</small>
+                </span>
+                <span className="alert-action">{action}</span><Icon name="arrow" size={16} />
               </Link>
-            </li>
-          ))}
-          {stats.pending > 0 && <li><Link href="/approvals" className="row-link"><span className="row-icon" data-tone="accent"><Icon name="check" size={16} /></span><span className="grow"><strong>{num(stats.pending)} درخواست تأیید منتظر تصمیم است</strong><small>مشاهده صف تأییدهای انسانی</small></span><Icon name="arrow" size={15} /></Link></li>}
+            </li>;
+          })}
         </ul>}
+        {visibleAlerts.length > alertLimit && <Button variant="ghost" size="sm" onClick={() => setAlertLimit((limit) => limit + 6)}>نمایش بیشتر · {num(visibleAlerts.length - alertLimit)} باقی‌مانده</Button>}
       </section>
 
-      <section className="pane" aria-labelledby="stages-title">
-        <div className="pane-head"><div><h2 className="pane-title" id="stages-title">توزیع مراحل</h2><p className="pane-note">در نتایج فیلترشده</p></div><Hint label="توزیع مراحل">تعداد پرونده‌ها در هر مرحله از نتایج همین صفحه محاسبه می‌شود. مالک، اولویت و ارزش معامله در مدل داده وجود ندارند و نمایش داده نمی‌شوند.</Hint></div>
+      <section className="pane pane-glass" aria-labelledby="stages-title">
+        <div className="pane-head"><div><h2 className="pane-title" id="stages-title">وضعیت پرونده‌ها</h2><p className="pane-note">همه پرونده‌های فضای کاری</p></div><Icon name="chart" /></div>
         <div className="stack">
           {Object.entries(STAGE).map(([key, label]) => {
-            const count = scoped.filter((row) => row.status === key).length;
+            const count = totals[key] ?? 0;
             return <div className="meter-row" key={key}>
-              <span><span>{label}</span><bdi>{num(count)}</bdi></span>
-              <meter className="meter" min={0} max={Math.max(scoped.length, 1)} value={count} aria-label={`${label}: ${num(count)} از ${num(scoped.length)}`} />
+              <span><span>{label}</span><bdi>{records ? num(count) : '—'}</bdi></span>
+              {records && <meter className="meter" min={0} max={Math.max(deals.size, 1)} value={count} aria-label={`${label}: ${num(count)} از ${num(deals.size)}`} />}
             </div>;
           })}
         </div>
@@ -145,7 +160,7 @@ export default function DashboardPage() {
 
     <section className="pane" id="inbox" aria-labelledby="inbox-title">
       <div className="section-head">
-        <div><h2 className="pane-title" id="inbox-title">پرونده‌های تجاری</h2><p className="pane-note">{records ? `${num(scoped.length)} پرونده در فیلتر فعلی` : 'در حال بارگذاری'}</p></div>
+        <div><h2 className="pane-title" id="inbox-title">پرونده‌های تجاری</h2><p className="pane-note">{records ? `${num(scoped.length)} پرونده در فیلتر فعلی` : (error ? 'دریافت ناموفق' : 'در حال بارگذاری')}</p></div>
         <div style={{ minWidth: 'min(100%, 260px)' }}>
           <Field label="جست‌وجو" type="search" placeholder="شرکت، محصول یا متن پیام" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
@@ -159,7 +174,7 @@ export default function DashboardPage() {
         </Field>
         <Field label="آخرین پیام از" type="date" value={after} onChange={(event) => setAfter(event.target.value)} />
         <Field label="تا" type="date" value={before} onChange={(event) => setBefore(event.target.value)} />
-        <div className="field"><span className="field-label">صف کاری <Hint label="صف کاری">«نیازمند اقدام» پرونده‌هایی را نشان می‌دهد که آخرین پیام از طرف مقابل است یا سه روز از پیام شرکت گذشته است.</Hint></span><Segmented value={queue} onChange={setQueue} options={QUEUE} label="صف کاری" /></div>
+        <div className="field"><span className="field-label">صف کاری <Hint label="صف کاری">«نیازمند اقدام» فقط پرونده‌هایی را نشان می‌دهد که دست‌کم یک هشدار در میز هشدارها دارند.</Hint></span><Segmented value={queue} onChange={setQueue} options={QUEUE} label="صف کاری" /></div>
       </div>
       <div className="btn-row" style={{ marginBottom: '.8rem' }}><Button variant="quiet" size="sm" onClick={clear}>پاک کردن فیلترها</Button></div>
       {!records && !error && <div className="skeleton" role="status" aria-label="در حال بارگذاری پرونده‌ها" />}
@@ -168,8 +183,8 @@ export default function DashboardPage() {
     </section>
 
     <section aria-labelledby="tools-title">
-      <div className="section-head"><div><h2 className="pane-title" id="tools-title">ابزارهای تجارت</h2><p className="pane-note">هر ابزار مستقل کار می‌کند و نتیجه را در پرونده ثبت می‌کند.</p></div></div>
-      <div className="tool-cards">{TOOLS.map((tool) => <article className="tool-card" key={tool.title}>
+      <div className="section-head"><div><h2 className="pane-title" id="tools-title">ابزارهای تجارت</h2><p className="pane-note">میان محاسبه هزینه، مقایسه پیشنهاد و بررسی اسناد جابه‌جا شوید.</p></div></div>
+      <div className="tool-cards">{TOOLS.map((tool) => <article className="tool-card" data-tone={tool.tone} key={tool.title}>
         <div className="tool-card-top"><span className="tool-card-icon"><Icon name={tool.icon} /></span><Icon name="arrow" size={15} /></div>
         <h3>{tool.title}</h3>
         <p>{tool.text}</p>

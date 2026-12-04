@@ -21,7 +21,8 @@ export default function DocumentsPage() {
   useEffect(() => {
     api('/api/conversations').then((rows) => {
       setDeals(rows);
-      if (rows.length) setSelected(rows[0].id);
+      const linked = new URLSearchParams(window.location.search).get('deal');
+      if (rows.length) setSelected(rows.find((row) => row.id === linked)?.id ?? rows[0].id);
     }).catch((issue) => setError(issue.message));
   }, []);
 

@@ -18,6 +18,7 @@ import { prepareProforma } from '../../src/proforma/prepare.js';
 import { approve, reject, createApprovalRequest } from '../../src/approval/checkpoint.js';
 import { buildPackingList } from '../../src/trade/packing-list.js';
 import { documentReadiness } from '../../src/trade/documents.js';
+import { buildTradeAlerts, latestProformasByDeal } from './dashboard.js';
 import { compareQuotes } from '../../src/trade/quote-comparison.js';
 import { reviewSignals } from '../../src/trade/compliance.js';
 import { isDocumentType } from '../../src/trade/reference.js';
@@ -147,6 +148,13 @@ function pushMessage(conversation, { sender, text, channel = 'email', at }) {
   conversation.messages.push(message);
   conversation.lastMessageAt = message.at;
   return message;
+}
+
+export function getDashboardRecords() {
+  const store = readWorkspace();
+  const conversations = store.conversations.map((conversation) => withContact(conversation, store));
+  const alerts = buildTradeAlerts(conversations, store.approvals, store.documents ?? []);
+  return { conversations, alerts, refreshedAt: new Date().toISOString() };
 }
 
 export function listConversations() {
@@ -319,7 +327,7 @@ export function getDealDocuments(conversationId) {
   const store = readWorkspace();
   const conversation = currentDeal(store, conversationId);
   const documents = (store.documents ?? []).filter(item => item.conversationId === conversationId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const latestProforma = store.approvals.find(item => item.type === 'proforma' && item.payload.conversationId === conversationId);
+  const latestProforma = latestProformasByDeal(store.approvals).get(conversationId);
   return {
     documents,
     readiness: documentReadiness(
