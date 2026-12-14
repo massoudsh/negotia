@@ -29,5 +29,5 @@ test('messages and approval decisions survive independent process restarts', () 
     process.stdout.write(JSON.stringify({ text: conversation.messages.at(-1).text, status: approvals.find(a => a.payload.conversationId === conversation.id && a.status === 'approved')?.status, count: store.listConversations().length }));
     database.close();
   `);
-  assert.deepEqual(JSON.parse(output), { text: 'Persisted message', status: 'approved', count: 5 });
+  assert.deepEqual(JSON.parse(output), { text: 'Persisted message', status: 'approved', count: 8 });
 });

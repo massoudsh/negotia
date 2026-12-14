@@ -30,49 +30,91 @@ import { reviewer } from '../../src/auth/accounts.js';
 // literals into build assets, which breaks the server bundle.
 const policyPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'config', 'policy.example.json');
 const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'));
-initializeWorkspace(() => isDemoMode() ? seed() : { contacts: [], products: [], conversations: [], approvals: [], documents: [] });
 
-// Demo mode is opt-in through NEGOTIA_DEMO_MODE=1 (NEGOTIA_SEED_DEMO=1 is kept as an
-// alias for older deployments). It only ever fills a brand-new, empty workspace.
+// Bumping this refreshes sample workspaces once; real workspaces are never touched.
+const DEMO_SEED_VERSION = 3;
+const DEMO_OFF = new Set(['0', 'false', 'off', 'no']);
+const LEGACY_DEMO_EMAILS = new Set([
+  'ahmed@farsitrading.ae', 'elena@baltictools.ru', 'mert@anadolugida.com.tr',
+  'li.wei@ningbopack.cn', 'sara@gulfretail.ae',
+]);
+
+initializeWorkspace(() => (isDemoMode() ? seed() : emptyWorkspace()));
+if (isDemoMode()) refreshDemoWorkspace();
+
+function emptyWorkspace() {
+  return { contacts: [], products: [], conversations: [], approvals: [], documents: [] };
+}
+
+// Demo mode is on by default so a fresh checkout opens on a realistic sample
+// workspace. Set NEGOTIA_DEMO_MODE=0 (or false/off/no) for a clean workspace.
+// The legacy NEGOTIA_SEED_DEMO flag is still honoured, and a build never seeds.
 export function isDemoMode(env = process.env) {
-  return env.NEGOTIA_DEMO_MODE === '1' || env.NEGOTIA_SEED_DEMO === '1';
+  if (env.NEXT_PHASE === 'phase-production-build') return false;
+  const flag = env.NEGOTIA_DEMO_MODE ?? env.NEGOTIA_SEED_DEMO;
+  if (flag === undefined || String(flag).trim() === '') return true;
+  return !DEMO_OFF.has(String(flag).trim().toLowerCase());
+}
+
+function refreshDemoWorkspace() {
+  const workspace = readWorkspace();
+  const version = workspace.demoSeedVersion;
+  const contacts = workspace.contacts ?? [];
+  const legacy = version == null
+    && contacts.length > 0 && contacts.length <= LEGACY_DEMO_EMAILS.size
+    && contacts.every((contact) => LEGACY_DEMO_EMAILS.has(contact.email))
+    && (workspace.conversations ?? []).length <= LEGACY_DEMO_EMAILS.size;
+  const stale = Number.isInteger(version) && version < DEMO_SEED_VERSION;
+  if (!legacy && !stale) return;
+  updateWorkspace((store) => {
+    for (const key of Object.keys(store)) delete store[key];
+    Object.assign(store, seed());
+  });
 }
 
 function seed() {
   const now = Date.now();
   const at = (days, hours = 0) => new Date(now - days * 86400000 - hours * 3600000).toISOString();
+  const date = (days) => at(days).slice(0, 10);
 
   const buyerAe = createContact({ name: 'Ahmed Al-Farsi', email: 'ahmed@farsitrading.ae', company: 'Al-Farsi Trading LLC', country: 'AE', role: 'buyer' });
-  const supplierRu = createContact({ name: 'Elena Petrova', email: 'elena@baltictools.ru', company: 'Baltic Tools OÜ', country: 'RU', role: 'supplier' });
+  const supplierEe = createContact({ name: 'Elena Petrova', email: 'elena@baltictools.ee', company: 'Baltic Tools OÜ', country: 'EE', role: 'supplier' });
   const buyerTr = createContact({ name: 'Mert Yılmaz', email: 'mert@anadolugida.com.tr', company: 'Anadolu Gıda A.Ş.', country: 'TR', role: 'buyer' });
   const supplierCn = createContact({ name: 'Li Wei', email: 'li.wei@ningbopack.cn', company: 'Ningbo Packaging Co.', country: 'CN', role: 'supplier' });
   const buyerGulf = createContact({ name: 'Sara Haddad', email: 'sara@gulfretail.ae', company: 'Gulf Retail Group', country: 'AE', role: 'buyer' });
+  const buyerDe = createContact({ name: 'Omid Karimi', email: 'o.karimi@zarrinnuts.de', company: 'Zarrin Nuts GmbH', country: 'DE', role: 'buyer' });
+  const buyerIq = createContact({ name: 'Yusuf Al-Samarrai', email: 'yusuf@baghdadfresh.iq', company: 'Baghdad Fresh Markets', country: 'IQ', role: 'buyer' });
+  const buyerFresh = createContact({ name: 'Noura Al-Mansoori', email: 'noura@emiratesfresh.ae', company: 'Emirates Fresh Foods LLC', country: 'AE', role: 'buyer' });
 
-  const pistachio = createProduct({ code: 'PISTACHIO-500G', name: 'Pistachio 500g Pack', unit: 'carton' });
+  const pistachio = createProduct({ code: 'PISTACHIO-500G', name: 'Pistachio Kernels 500g', unit: 'carton' });
   const carton = createProduct({ code: 'PKG-BOX-STD', name: 'Standard Export Carton', unit: 'pcs' });
   const saffron = createProduct({ code: 'SAFFRON-1G', name: 'Saffron 1g Jar', unit: 'jar' });
   const dates = createProduct({ code: 'DATES-MAZAFATI-5KG', name: 'Mazafati Dates 5kg', unit: 'box' });
+  const pistachioBulk = createProduct({ code: 'PISTACHIO-10KG', name: 'Pistachio Kernels 10kg', unit: 'carton' });
+  const raisin = createProduct({ code: 'RAISIN-1KG', name: 'Green Raisin 1kg', unit: 'carton' });
 
-  // 1) Export deal in negotiation, waiting on a human decision.
+  // 1) Export deal in negotiation, waiting on a human decision for the pro forma.
   const exportAe = createConversation({ contactId: buyerAe.id, productCode: pistachio.code, direction: 'export' });
-  pushMessage(exportAe, { sender: 'contact', text: 'Hello, we are interested in 2000 cartons of pistachio 500g, spec grade A. Destination port: Jebel Ali, UAE.', at: at(6) });
-  pushMessage(exportAe, { sender: 'company', text: 'Thank you for reaching out. Could you please confirm your preferred payment terms and delivery timeline?', at: at(5) });
-  pushMessage(exportAe, { sender: 'contact', text: 'We can do LC at sight. We need delivery within 30 days if possible.', at: at(1) });
+  pushMessage(exportAe, { sender: 'contact', text: 'Hello, this is Ahmed from Al-Farsi Trading. We need 2,000 cartons of 500g pistachio kernels, grade A, for our Dubai retail chain. Please quote CIF Jebel Ali.', at: at(6) });
+  pushMessage(exportAe, { sender: 'company', text: 'Thank you, Ahmed. For 2,000 cartons we can offer USD 5.20 per carton CIF Jebel Ali, subject to LC at sight and shipment within 30 days of order confirmation.', at: at(5) });
+  pushMessage(exportAe, { sender: 'contact', text: 'That works for us. Please issue the pro forma so we can open the LC with Emirates NBD.', at: at(2) });
+  pushMessage(exportAe, { sender: 'company', text: 'The pro forma is being prepared for internal approval. We will share it before Thursday and keep the same price and lead time.', at: at(1) });
   exportAe.status = 'serious';
   exportAe.activity = [
     { id: randomUUID(), at: at(6), actor: 'Demo Operator', actorId: 'demo', type: 'note', text: 'Buyer confirmed grade A and Jebel Ali as the destination port.' },
   ];
 
-  // 2) Import deal with a saved landed-cost estimate and an approved proforma.
-  const importRu = createConversation({ contactId: supplierRu.id, productCode: carton.code, direction: 'import' });
-  pushMessage(importRu, { sender: 'contact', text: 'We can supply standard export cartons, MOQ 10000 pcs, price negotiable based on quantity.', at: at(9) });
-  pushMessage(importRu, { sender: 'company', text: 'Please confirm the unit price for 10000 pcs and the earliest shipment date.', at: at(8) });
-  pushMessage(importRu, { sender: 'contact', text: 'USD 0.55 per piece for 10000 pcs, shipment within 45 days.', at: at(7) });
-  importRu.status = 'open';
+  // 2) Import deal with a landed-cost estimate, an approved pro forma and missing shipping documents.
+  const importEe = createConversation({ contactId: supplierEe.id, productCode: carton.code, direction: 'import' });
+  pushMessage(importEe, { sender: 'contact', text: 'We can supply standard export cartons, MOQ 10,000 pcs. Our current price is USD 0.58 per piece for delivery within 50 days.', at: at(9) });
+  pushMessage(importEe, { sender: 'company', text: 'We need 10,000 pieces. Can you improve the price to USD 0.55 and confirm a 45-day lead time to Bandar Abbas?', at: at(8) });
+  pushMessage(importEe, { sender: 'contact', text: 'Agreed: USD 0.55 per piece, 10,000 pcs, 45 days. Payment by advance transfer as before.', at: at(7) });
+  pushMessage(importEe, { sender: 'company', text: 'Confirmed. We are preparing the pro forma and will register the bill of lading and customs declaration once the deposit is cleared.', at: at(6) });
+  importEe.status = 'open';
   const estimate = {
     ...snapshotLandedCost({
       quantity: 10000,
-      unitPrice: 0.42,
+      unitPrice: 0.55,
       currency: 'USD',
       freight: { amount: 1800, currency: 'USD' },
       insurance: { amount: 120, currency: 'USD' },
@@ -81,24 +123,43 @@ function seed() {
       rates: { USD: 920000 },
     }),
     id: randomUUID(),
-    conversationId: importRu.id,
+    conversationId: importEe.id,
     productCode: carton.code,
     createdAt: at(5),
   };
-  importRu.costEstimate = estimate;
+  importEe.costEstimate = estimate;
 
-  // 3) Export deal that needs a follow-up: the company replied four days ago.
+  // 3) Export deal waiting on the buyer; the company reply is four days old.
   const exportTr = createConversation({ contactId: buyerTr.id, productCode: saffron.code, direction: 'export' });
-  pushMessage(exportTr, { sender: 'contact', text: 'We would like 300 jars of saffron 1g for our retail chain. What is your best price?', at: at(8) });
-  pushMessage(exportTr, { sender: 'company', text: 'Our price is USD 6.40 per jar for 300 jars. Could you confirm the payment terms you prefer?', at: at(4) });
+  pushMessage(exportTr, { sender: 'contact', text: 'We would like 300 jars of saffron 1g for our retail chain. What is your best price and payment terms?', at: at(8) });
+  pushMessage(exportTr, { sender: 'company', text: 'Our price is USD 6.40 per jar for 300 jars, FOB Bandar Abbas. We can accept a 30-day credit or LC at sight; 90-day credit is outside our standard terms.', at: at(4) });
   exportTr.status = 'awaiting_reply';
 
-  // 4) Import inquiry that has not been answered yet.
+  // 4) Import inquiry from China that still needs a reply.
   const importCn = createConversation({ contactId: supplierCn.id, productCode: dates.code, direction: 'import' });
-  pushMessage(importCn, { sender: 'contact', text: 'We can offer Mazafati dates 5kg boxes at USD 11.20 per box, MOQ 500 boxes.', at: at(2) });
+  pushMessage(importCn, { sender: 'contact', text: 'We can offer Mazafati dates 5kg boxes at USD 11.20 per box, MOQ 500 boxes, shipment from Ningbo within 25 days.', at: at(2) });
   importCn.status = 'open';
 
-  // 5) Closed deal kept for history.
+  // 5) German buyer asking for bulk pistachio; a draft reply is waiting for review.
+  const exportDe = createConversation({ contactId: buyerDe.id, productCode: pistachioBulk.code, direction: 'export' });
+  pushMessage(exportDe, { sender: 'contact', text: 'Guten Tag, we are interested in 600 cartons of 10kg pistachio kernels for the Hamburg market. Could you send your CIF Hamburg price and a sample schedule?', at: at(4) });
+  pushMessage(exportDe, { sender: 'company', text: 'Thank you for your interest. We are checking stock for 600 cartons and will confirm the CIF Hamburg price this week.', at: at(3) });
+  pushMessage(exportDe, { sender: 'contact', text: 'Thank you. Please also confirm the sample lead time and whether the price can be held for 30 days.', at: at(2) });
+  exportDe.status = 'serious';
+
+  // 6) Iraqi distributor with an overdue follow-up.
+  const exportIq = createConversation({ contactId: buyerIq.id, productCode: dates.code, direction: 'export' });
+  pushMessage(exportIq, { sender: 'contact', text: 'We need 800 boxes of Mazafati dates 5kg for the Baghdad market. Please send your best CFR Umm Qasr price.', at: at(9) });
+  pushMessage(exportIq, { sender: 'company', text: 'Our CFR Umm Qasr price is USD 9.80 per box for 800 boxes, with shipment within 21 days. Please confirm the quantity so we can reserve capacity.', at: at(5) });
+  exportIq.status = 'open';
+
+  // 7) Fresh raisin inquiry with a recent reply; nothing is overdue yet.
+  const exportRaisin = createConversation({ contactId: buyerFresh.id, productCode: raisin.code, direction: 'export' });
+  pushMessage(exportRaisin, { sender: 'contact', text: 'Please quote 1,500 cartons of green raisin 1kg, FOB Bandar Abbas, for our Dubai stores.', at: at(2) });
+  pushMessage(exportRaisin, { sender: 'company', text: 'For 1,500 cartons we can offer USD 3.10 per carton FOB Bandar Abbas, shipment within 18 days. Samples can leave next week.', at: at(1) });
+  exportRaisin.status = 'awaiting_reply';
+
+  // 8) Closed deal kept for history.
   const closedGulf = createConversation({ contactId: buyerGulf.id, productCode: pistachio.code, direction: 'export' });
   pushMessage(closedGulf, { sender: 'contact', text: 'Thanks, the samples arrived and the quality is good.', at: at(20) });
   pushMessage(closedGulf, { sender: 'company', text: 'Glad to hear it. We will keep this file open for your next season order.', at: at(19) });
@@ -110,34 +171,54 @@ function seed() {
   pending.createdAt = at(1);
   approvals.push(pending);
 
-  const approved = prepareProforma(importRu, { productCode: carton.code, quantity: 10000, unitPrice: 0.55, paymentTerms: 'advance_payment', deliveryDays: 45, destination: 'Bandar Abbas' }, policy, { costEstimate: estimate }).approvalRequest;
+  const approved = prepareProforma(importEe, { productCode: carton.code, quantity: 10000, unitPrice: 0.55, paymentTerms: 'advance_payment', deliveryDays: 45, destination: 'Bandar Abbas' }, policy, { costEstimate: estimate }).approvalRequest;
   approved.createdAt = at(5);
   approvals.push(approve(approved, 'Demo Operator'));
 
   const rejected = prepareProforma(exportTr, { productCode: saffron.code, quantity: 300, unitPrice: 6.4, paymentTerms: 'credit_90', deliveryDays: 21, destination: 'Istanbul' }, policy).approvalRequest;
   rejected.createdAt = at(3);
-  approvals.push(reject(rejected, 'Demo Operator', 'شرایط پرداخت ۹۰ روزه خارج از سیاست شرکت است.'));
+  approvals.push(reject(rejected, 'Demo Operator', 'شرایط پرداخت ۹۰ روزه خارج از سیاست شرکت است.'))
+
+  const draft = createApprovalRequest({
+    type: 'message',
+    payload: {
+      conversationId: exportDe.id,
+      recipient: buyerDe.email,
+      requestedBy: 'demo',
+      origin: 'assistant-draft-reviewed',
+      sourceMessageIds: exportDe.messages.map((message) => message.id),
+      originalText: 'Thank you for your interest. We are checking stock for 600 cartons and will confirm the CIF Hamburg price this week.\n\nBest regards,\nNegotia Trade Desk',
+      text: 'Dear Mr. Karimi,\n\nThank you for your inquiry. We can offer 600 cartons of 10kg pistachio kernels at EUR 92 per carton CIF Hamburg, with shipment within 28 days of order confirmation. Samples can be dispatched next week.\n\nPlease confirm the quantity and we will prepare the pro forma for your review.\n\nBest regards,\nNegotia Trade Desk',
+    },
+  });
+  draft.createdAt = at(1);
+  approvals.push(draft);
 
   exportAe.activity.push({ id: randomUUID(), at: at(1), actor: 'Demo Operator', actorId: 'demo', type: 'proforma', text: 'پیش‌فاکتور برای بررسی ثبت شد.', referenceId: pending.id });
-  importRu.activity = [
+  importEe.activity = [
     { id: randomUUID(), at: at(5), actor: 'Demo Operator', actorId: 'demo', type: 'cost-estimate', text: 'نسخه جدید برآورد بهای تمام‌شده ذخیره شد.', referenceId: estimate.id },
     { id: randomUUID(), at: at(5), actor: 'Demo Operator', actorId: 'demo', type: 'approval', text: 'درخواست تأیید شد؛ ارسال خارجی انجام نشده است.', referenceId: approved.id },
   ];
   exportTr.activity = [
     { id: randomUUID(), at: at(3), actor: 'Demo Operator', actorId: 'demo', type: 'approval', text: 'درخواست رد شد.', referenceId: rejected.id },
   ];
+  exportDe.activity = [
+    { id: randomUUID(), at: at(1), actor: 'Demo Operator', actorId: 'demo', type: 'draft-review', text: 'پیش‌نویس برای تأیید ثبت شد؛ هیچ پیامی ارسال نشده است.', referenceId: draft.id },
+  ];
 
   const documents = [
-    { id: randomUUID(), conversationId: importRu.id, type: 'proforma_invoice', reference: 'PI-BT-2026-0041', issuedAt: at(5).slice(0, 10), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(5) },
-    { id: randomUUID(), conversationId: importRu.id, type: 'commercial_invoice', reference: 'INV-BT-2026-0041', issuedAt: at(4).slice(0, 10), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(4) },
-    { id: randomUUID(), conversationId: importRu.id, type: 'packing_list', reference: 'PL-BT-2026-0041', issuedAt: at(4).slice(0, 10), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(4) },
-    { id: randomUUID(), conversationId: exportAe.id, type: 'proforma_invoice', reference: 'PI-AF-2026-0107', issuedAt: at(1).slice(0, 10), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(1) },
+    { id: randomUUID(), conversationId: importEe.id, type: 'proforma_invoice', reference: 'PI-BT-2026-0041', issuedAt: date(5), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(5) },
+    { id: randomUUID(), conversationId: importEe.id, type: 'commercial_invoice', reference: 'INV-BT-2026-0041', issuedAt: date(4), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(4) },
+    { id: randomUUID(), conversationId: importEe.id, type: 'packing_list', reference: 'PL-BT-2026-0041', issuedAt: date(4), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(4) },
+    { id: randomUUID(), conversationId: exportAe.id, type: 'proforma_invoice', reference: 'PI-AF-2026-0107', issuedAt: date(1), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(1) },
+    { id: randomUUID(), conversationId: exportDe.id, type: 'packing_list', reference: 'PL-ZN-2026-0012', issuedAt: date(2), status: 'registered', registeredBy: 'Demo Operator', registeredById: 'demo', createdAt: at(2) },
   ];
 
   return {
-    contacts: [buyerAe, supplierRu, buyerTr, supplierCn, buyerGulf],
-    products: [pistachio, carton, saffron, dates],
-    conversations: [exportAe, importRu, exportTr, importCn, closedGulf],
+    demoSeedVersion: DEMO_SEED_VERSION,
+    contacts: [buyerAe, supplierEe, buyerTr, supplierCn, buyerGulf, buyerDe, buyerIq, buyerFresh],
+    products: [pistachio, carton, saffron, dates, pistachioBulk, raisin],
+    conversations: [exportAe, importEe, exportTr, importCn, exportDe, exportIq, exportRaisin, closedGulf],
     approvals,
     documents,
   };

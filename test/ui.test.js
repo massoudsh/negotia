@@ -88,3 +88,19 @@ test('both themes keep text, semantic and accent pairs at AA contrast', () => {
   assert.match(css, /prefers-reduced-motion/);
   assert.match(css, /@supports \(backdrop-filter/);
 });
+
+test('the design system keeps Persian-first type and glass surfaces with solid fallbacks', () => {
+  const css = readFileSync(new URL('../web/app/styles.css', import.meta.url), 'utf8');
+  const layout = readFileSync(new URL('../web/app/layout.js', import.meta.url), 'utf8');
+  assert.match(layout, /@fontsource-variable\/estedad/, 'the Persian font is self-hosted');
+  assert.match(css, /--font:\s*"Estedad Variable"/);
+  assert.match(css, /font-size:\s*15\.5px/);
+  assert.match(css, /line-height:\s*1\.9;/);
+  assert.ok(!/\.eyebrow[^}]*text-transform:\s*uppercase/.test(css), 'Persian labels must not be uppercased');
+  for (const selector of ['.pane', '.stat', '.tool-card', '.auth-card']) {
+    assert.ok(css.includes(selector), `${selector} exists`);
+  }
+  assert.match(css, /backdrop-filter:\s*blur\(22px\)/);
+  assert.match(css, /prefers-reduced-transparency/, 'glass degrades to a solid surface');
+  assert.match(css, /\.table-wrap[^}]*background:\s*var\(--surface\)/, 'tables stay on a solid surface');
+});

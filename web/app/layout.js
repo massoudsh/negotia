@@ -1,4 +1,4 @@
-import '@fontsource-variable/vazirmatn';
+import '@fontsource-variable/estedad';
 import './styles.css';
 
 export const metadata = {

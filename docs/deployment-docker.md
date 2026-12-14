@@ -49,7 +49,7 @@ Copy `.env.example` to `.env` and adjust it; Compose reads that file automatical
 | `NEGOTIA_DATABASE_PATH` | `/app/data/negotia.db` | SQLite file location. Keep it inside the mounted volume. |
 | `NEGOTIA_ENVIRONMENT` | `staging` (compose) | Environment badge: `production`, `staging`, `sandbox`. Anything else shows "not configured". |
 | `NEGOTIA_PORT` | `3000` | Host port published by Compose. |
-| `NEGOTIA_DEMO_MODE` | `1` (compose) | Fills a brand-new, empty database with sample trade data and provisions the shared demo login. Set to `0` for real use. Never overwrites an existing workspace. |
+| `NEGOTIA_DEMO_MODE` | `1` (default) | On by default. Fills a brand-new, empty database with sample trade data and provisions the shared demo login. Set to `0` for real use. Never overwrites a real workspace. |
 | `NEGOTIA_SEED_DEMO` | unset | Legacy alias for `NEGOTIA_DEMO_MODE=1`; kept for older deployments. |
 | `PORT` | `3000` | Port the server listens on inside the container. |
 

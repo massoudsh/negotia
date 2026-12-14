@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 /* ---------- Button ---------- */
 export function Button({ variant = 'solid', size, busy = false, disabled, className = '', children, ...props }) {
@@ -13,6 +14,7 @@ export function Hint({ label, children, tone }) {
   const id = useId();
   const trigger = useRef(null);
   const wrap = useRef(null);
+  const bubble = useRef(null);
   const [tip, setTip] = useState(null);
   const [pinned, setPinned] = useState(false);
   const pinnedRef = useRef(false);
@@ -41,7 +43,7 @@ export function Hint({ label, children, tone }) {
   useEffect(() => {
     if (!tip) return;
     const onKey = (event) => { if (event.key === 'Escape') { close(); trigger.current?.focus(); } };
-    const onDown = (event) => { if (!wrap.current?.contains(event.target)) close(); };
+    const onDown = (event) => { if (!wrap.current?.contains(event.target) && !bubble.current?.contains(event.target)) close(); };
     const onMove = () => { if (!pinnedRef.current) close(); };
     window.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onDown);
@@ -66,7 +68,10 @@ export function Hint({ label, children, tone }) {
     <button ref={trigger} type="button" className="hint-trigger" aria-label={`راهنمای ${label}`} aria-describedby={id} aria-expanded={Boolean(tip)}
       onMouseEnter={place} onMouseLeave={() => { if (!pinnedRef.current) { setTip(null); } }}
       onFocus={place} onBlur={() => { if (!pinnedRef.current) setTip(null); }} onClick={toggle}>{tone ?? '؟'}</button>
-    {tip && <span className="hint-tip" id={id} role="tooltip" data-side={tip.side} style={{ width: tip.width, left: tip.left, top: tip.top, bottom: tip.bottom }}>{children}</span>}
+    {tip && typeof document !== 'undefined' && createPortal(
+      <span ref={bubble} className="hint-tip" id={id} role="tooltip" data-side={tip.side} style={{ width: tip.width, left: tip.left, top: tip.top, bottom: tip.bottom }}>{children}</span>,
+      document.body,
+    )}
     {pinned && <span className="visually-hidden" aria-live="polite">{typeof children === 'string' ? children : ''}</span>}
   </span>;
 }
